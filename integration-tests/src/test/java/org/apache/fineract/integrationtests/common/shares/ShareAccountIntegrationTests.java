@@ -1288,6 +1288,7 @@ public class ShareAccountIntegrationTests {
         map.put("amount", amount);
         return map;
     }
+
     private void updateShareAccountWithInitialData(Integer shareAccountId, Integer requestedShares, String applicationDate) {
         Map<String, Object> shareAccountDataForUpdate = new HashMap<>();
         shareAccountDataForUpdate.put("requestedShares", requestedShares);
@@ -1423,6 +1424,7 @@ public class ShareAccountIntegrationTests {
 
         return shareAccountId;
     }
+
     @Test
     public void testShareAccountApprovalWithSavings() {
         final SavingsAccountHelper savingsAccountHelper = new SavingsAccountHelper(this.requestSpec, this.responseSpec);
@@ -1451,14 +1453,15 @@ public class ShareAccountIntegrationTests {
         // Try to withdraw more than available (2500 - 1000 = 1500 available)
         final ResponseSpecification errorResponseSpec = new ResponseSpecBuilder().expectStatusCode(403).build();
         final SavingsAccountHelper errorSavingsHelper = new SavingsAccountHelper(this.requestSpec, errorResponseSpec);
-        final Map<String, Object> withdrawalErrorMap = (Map<String, Object>) errorSavingsHelper.withdrawalFromSavingsAccount(savingsAccountId,
-                "1600", "01 January 2023", "");
-        final String withdrawalError = (String) ((List<Map<String, Object>>) withdrawalErrorMap.get("errors")).get(0).get("userMessageGlobalisationCode");
+        final Map<String, Object> withdrawalErrorMap = (Map<String, Object>) errorSavingsHelper
+                .withdrawalFromSavingsAccount(savingsAccountId, "1600", "01 January 2023", "");
+        final String withdrawalError = (String) ((List<Map<String, Object>>) withdrawalErrorMap.get("errors")).get(0)
+                .get("userMessageGlobalisationCode");
         Assertions.assertEquals("error.msg.savingsaccount.transaction.amount.exceeds.available.balance", withdrawalError);
 
         final String shareAccountApproveJson = getShareAccountApproveJson("01 January 2023");
-        final Integer approvedShareAccountId = ShareAccountTransactionHelper.postCommand("approve", shareAccountId,
-                shareAccountApproveJson, this.requestSpec, this.responseSpec);
+        final Integer approvedShareAccountId = ShareAccountTransactionHelper.postCommand("approve", shareAccountId, shareAccountApproveJson,
+                this.requestSpec, this.responseSpec);
         Assertions.assertEquals(shareAccountId, approvedShareAccountId);
 
         // Verify savings account balance decreased and hold released
@@ -1535,8 +1538,8 @@ public class ShareAccountIntegrationTests {
         Assertions.assertEquals(1000.0f, onHoldBalance);
 
         final String shareAccountRejectJson = getShareAccountRejectJson("01 January 2023");
-        final Integer rejectedShareAccountId = ShareAccountTransactionHelper.postCommand("reject", shareAccountId,
-                shareAccountRejectJson, this.requestSpec, this.responseSpec);
+        final Integer rejectedShareAccountId = ShareAccountTransactionHelper.postCommand("reject", shareAccountId, shareAccountRejectJson,
+                this.requestSpec, this.responseSpec);
         Assertions.assertEquals(shareAccountId, rejectedShareAccountId);
 
         // Verify savings account hold released

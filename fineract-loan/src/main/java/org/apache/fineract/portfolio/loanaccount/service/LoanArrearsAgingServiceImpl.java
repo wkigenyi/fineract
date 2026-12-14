@@ -243,7 +243,8 @@ public class LoanArrearsAgingServiceImpl implements LoanArrearsAgingService {
                 }
             }
             final BigDecimal totalOverdue = principalOverdue.add(interestOverdue).add(feeOverdue).add(penaltyOverdue);
-            // Persist whenever total overdue > 0 (not principal-only). Interest/fee/penalty-only arrears were previously dropped.
+            // Persist whenever total overdue > 0 (not principal-only). Interest/fee/penalty-only arrears were
+            // previously dropped.
             if (totalOverdue.compareTo(BigDecimal.ZERO) > 0) {
                 String sqlStatement = null;
                 if (isInsertStatement) {

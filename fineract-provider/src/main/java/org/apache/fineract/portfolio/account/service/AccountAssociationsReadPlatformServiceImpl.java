@@ -118,7 +118,8 @@ public class AccountAssociationsReadPlatformServiceImpl implements AccountAssoci
             }
 
             if (statusMap.get("savingsStatus") != null) {
-                final SavingsAccountStatusType saveStatus = SavingsAccountStatusType.fromInt(((Number) statusMap.get("savingsStatus")).intValue());
+                final SavingsAccountStatusType saveStatus = SavingsAccountStatusType
+                        .fromInt(((Number) statusMap.get("savingsStatus")).intValue());
                 if (saveStatus.isActiveOrAwaitingApprovalOrDisbursal() || saveStatus.isUnderTransfer()) {
                     hasActiveAccount = true;
                     break;

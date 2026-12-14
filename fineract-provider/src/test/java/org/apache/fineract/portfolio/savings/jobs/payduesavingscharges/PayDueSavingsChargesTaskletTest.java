@@ -46,9 +46,9 @@ import org.apache.fineract.portfolio.savings.service.SavingsAccountWritePlatform
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.batch.core.StepContribution;
 import org.springframework.batch.core.scope.context.ChunkContext;
-import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.batch.core.step.StepContribution;
+import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 
 class PayDueSavingsChargesTaskletTest {
 
@@ -83,23 +83,22 @@ class PayDueSavingsChargesTaskletTest {
 
     @Test
     void isSkippableInsufficientBalanceValidation_falseWhenErrorsEmpty() {
-        assertFalse(PayDueSavingsChargesTasklet.isSkippableInsufficientBalanceValidation(new PlatformApiDataValidationException(new ArrayList<>())));
+        assertFalse(PayDueSavingsChargesTasklet
+                .isSkippableInsufficientBalanceValidation(new PlatformApiDataValidationException(new ArrayList<>())));
     }
 
     @Test
     void isSkippableInsufficientBalanceValidation_falseWhenMixedErrors() {
-        List<ApiParameterError> errors = List.of(
-                ApiParameterError.parameterError(
-                        "validation.msg.savingsaccount.savingsAccountTransactionType.payCharge.results.in.balance.going.negative",
-                        "balance", "."),
+        List<ApiParameterError> errors = List.of(ApiParameterError.parameterError(
+                "validation.msg.savingsaccount.savingsAccountTransactionType.payCharge.results.in.balance.going.negative", "balance", "."),
                 ApiParameterError.parameterError("validation.msg.savingsaccount.transaction.invalid.account.is.closed", "closed", "."));
         assertFalse(PayDueSavingsChargesTasklet.isSkippableInsufficientBalanceValidation(new PlatformApiDataValidationException(errors)));
     }
 
     @Test
     void isSkippableInsufficientBalanceValidation_falseWhenOtherValidationOnly() {
-        List<ApiParameterError> errors = List.of(ApiParameterError.parameterError(
-                "validation.msg.savingsaccount.transaction.invalid.account.is.closed", "Failed data validation.", "."));
+        List<ApiParameterError> errors = List.of(ApiParameterError
+                .parameterError("validation.msg.savingsaccount.transaction.invalid.account.is.closed", "Failed data validation.", "."));
         assertFalse(PayDueSavingsChargesTasklet.isSkippableInsufficientBalanceValidation(new PlatformApiDataValidationException(errors)));
     }
 
@@ -118,8 +117,8 @@ class PayDueSavingsChargesTaskletTest {
         SavingsAccountAnnualFeeData first = SavingsAccountAnnualFeeData.instance(1L, 10L, "ACC1", null);
         SavingsAccountAnnualFeeData second = SavingsAccountAnnualFeeData.instance(2L, 20L, "ACC2", null);
         when(chargeReadPlatformService.retrieveChargesWithDue()).thenReturn(List.of(first, second));
-        doThrow(new InsufficientAccountBalanceException("transactionAmount", BigDecimal.ONE, null, BigDecimal.TEN)).when(writePlatformService)
-                .applyChargeDue(1L, 10L);
+        doThrow(new InsufficientAccountBalanceException("transactionAmount", BigDecimal.ONE, null, BigDecimal.TEN))
+                .when(writePlatformService).applyChargeDue(1L, 10L);
 
         RepeatStatus status = tasklet.execute(contribution, chunkContext);
 
@@ -149,8 +148,8 @@ class PayDueSavingsChargesTaskletTest {
     void execute_whenOtherPlatformApiValidation_throwsJobExecutionException() {
         SavingsAccountAnnualFeeData data = SavingsAccountAnnualFeeData.instance(1L, 10L, "ACC1", null);
         when(chargeReadPlatformService.retrieveChargesWithDue()).thenReturn(List.of(data));
-        List<ApiParameterError> errors = List.of(ApiParameterError.parameterError(
-                "validation.msg.savingsaccount.transaction.invalid.account.is.closed", "Failed data validation.", "."));
+        List<ApiParameterError> errors = List.of(ApiParameterError
+                .parameterError("validation.msg.savingsaccount.transaction.invalid.account.is.closed", "Failed data validation.", "."));
         doThrow(new PlatformApiDataValidationException(errors)).when(writePlatformService).applyChargeDue(1L, 10L);
 
         assertThrows(JobExecutionException.class, () -> tasklet.execute(contribution, chunkContext));

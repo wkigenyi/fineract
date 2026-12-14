@@ -419,6 +419,7 @@ public class ShareProduct extends AbstractAuditableCustom {
     public Long getDefaultClientShares() {
         return this.nominalShares;
     }
+
     public void recalculateSummary(final Long subscribedShares) {
         this.totalSubscribedShares = subscribedShares;
     }

@@ -47,8 +47,8 @@ import org.mockito.Mockito;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Verifies original-schedule arrears insert criteria for Update Loan Arrears Ageing (Path B).
- * Interest/fee/penalty-only overdue must produce a row, matching Path A / event-driven updates.
+ * Verifies original-schedule arrears insert criteria for Update Loan Arrears Ageing (Path B). Interest/fee/penalty-only
+ * overdue must produce a row, matching Path A / event-driven updates.
  */
 class LoanArrearsAgingServiceImplCreateInsertStatementsTest {
 
@@ -75,8 +75,7 @@ class LoanArrearsAgingServiceImplCreateInsertStatementsTest {
     void setUp() {
         businessDate = LocalDate.of(2024, 6, 15);
         dueDate = LocalDate.of(2024, 5, 1);
-        ThreadLocalContextUtil.setBusinessDates(
-                new HashMap<>(new EnumMap<>(Map.of(BusinessDateType.BUSINESS_DATE, businessDate))));
+        ThreadLocalContextUtil.setBusinessDates(new HashMap<>(new EnumMap<>(Map.of(BusinessDateType.BUSINESS_DATE, businessDate))));
 
         underTest = new LoanArrearsAgingServiceImpl(mock(JdbcTemplate.class), mock(BusinessEventNotifierService.class),
                 mock(DatabaseSpecificSQLGenerator.class));
@@ -93,8 +92,8 @@ class LoanArrearsAgingServiceImplCreateInsertStatementsTest {
         final LoanSchedulePeriodData base = LoanSchedulePeriodData.repaymentOnlyPeriod(1, dueDate.minusMonths(1), dueDate,
                 BigDecimal.valueOf(1000), BigDecimal.valueOf(9000), BigDecimal.valueOf(50), BigDecimal.ZERO, BigDecimal.ZERO);
         // Principal fully paid; interest still owed — previously dropped by principalOverdue > 0 gate
-        final LoanSchedulePeriodData period = LoanSchedulePeriodData.withPaidDetail(base, false, BigDecimal.valueOf(1000),
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        final LoanSchedulePeriodData period = LoanSchedulePeriodData.withPaidDetail(base, false, BigDecimal.valueOf(1000), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO);
 
         final Map<Long, List<LoanSchedulePeriodData>> scheduleDate = Map.of(loanId, List.of(period));
         final List<String> insertStatements = new ArrayList<>();
@@ -112,8 +111,8 @@ class LoanArrearsAgingServiceImplCreateInsertStatementsTest {
         final Long loanId = 102L;
         final LoanSchedulePeriodData base = LoanSchedulePeriodData.repaymentOnlyPeriod(1, dueDate.minusMonths(1), dueDate,
                 BigDecimal.valueOf(1000), BigDecimal.valueOf(9000), BigDecimal.ZERO, BigDecimal.valueOf(25), BigDecimal.ZERO);
-        final LoanSchedulePeriodData period = LoanSchedulePeriodData.withPaidDetail(base, false, BigDecimal.valueOf(1000),
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        final LoanSchedulePeriodData period = LoanSchedulePeriodData.withPaidDetail(base, false, BigDecimal.valueOf(1000), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO);
 
         final List<String> insertStatements = new ArrayList<>();
         underTest.createInsertStatements(insertStatements, Map.of(loanId, List.of(period)), true);
@@ -128,8 +127,8 @@ class LoanArrearsAgingServiceImplCreateInsertStatementsTest {
         final Long loanId = 103L;
         final LoanSchedulePeriodData base = LoanSchedulePeriodData.repaymentOnlyPeriod(1, dueDate.minusMonths(1), dueDate,
                 BigDecimal.valueOf(1000), BigDecimal.valueOf(9000), BigDecimal.valueOf(40), BigDecimal.ZERO, BigDecimal.ZERO);
-        final LoanSchedulePeriodData period = LoanSchedulePeriodData.withPaidDetail(base, false, BigDecimal.valueOf(200),
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        final LoanSchedulePeriodData period = LoanSchedulePeriodData.withPaidDetail(base, false, BigDecimal.valueOf(200), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO);
 
         final List<String> insertStatements = new ArrayList<>();
         underTest.createInsertStatements(insertStatements, Map.of(loanId, List.of(period)), true);

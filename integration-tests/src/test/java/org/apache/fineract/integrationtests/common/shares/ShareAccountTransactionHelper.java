@@ -75,8 +75,8 @@ public final class ShareAccountTransactionHelper {
     }
 
     /**
-     * Ownership transfer of shares between clients (no consideration payment).
-     * {@code fromShareAccountId} is the source; body must include {@code toShareAccountId}.
+     * Ownership transfer of shares between clients (no consideration payment). {@code fromShareAccountId} is the
+     * source; body must include {@code toShareAccountId}.
      */
     @Deprecated(forRemoval = true)
     public static Map<String, Object> transferShares(final Integer fromShareAccountId, final Integer toShareAccountId,

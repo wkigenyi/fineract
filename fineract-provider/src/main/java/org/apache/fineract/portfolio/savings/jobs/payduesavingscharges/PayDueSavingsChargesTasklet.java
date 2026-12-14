@@ -31,10 +31,10 @@ import org.apache.fineract.portfolio.savings.data.SavingsAccountAnnualFeeData;
 import org.apache.fineract.portfolio.savings.exception.InsufficientAccountBalanceException;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountChargeReadPlatformService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountWritePlatformService;
-import org.springframework.batch.core.StepContribution;
 import org.springframework.batch.core.scope.context.ChunkContext;
+import org.springframework.batch.core.step.StepContribution;
 import org.springframework.batch.core.step.tasklet.Tasklet;
-import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -73,7 +73,8 @@ public class PayDueSavingsChargesTasklet implements Tasklet {
             } catch (final PlatformApiDataValidationException e) {
                 if (isSkippableInsufficientBalanceValidation(e)) {
                     log.warn("Insufficient balance when applying due savings charge for account {} (savings id {}, charge id {})",
-                            savingsAccountReference.getAccountNo(), savingsAccountReference.getAccountId(), savingsAccountReference.getId(), e);
+                            savingsAccountReference.getAccountNo(), savingsAccountReference.getAccountId(), savingsAccountReference.getId(),
+                            e);
                 } else {
                     exceptions.add(e);
                     final List<ApiParameterError> errors = e.getErrors();

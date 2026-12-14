@@ -92,8 +92,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
 
     public ShareAccountWritePlatformServiceJpaRepositoryImpl(final ShareAccountDataSerializer accountDataSerializer,
             final ShareAccountRepositoryWrapper shareAccountRepository, final ShareProductRepositoryWrapper shareProductRepository,
-            final AccountNumberGenerator accountNumberGenerator,
-            final AccountNumberFormatRepositoryWrapper accountNumberFormatRepository,
+            final AccountNumberGenerator accountNumberGenerator, final AccountNumberFormatRepositoryWrapper accountNumberFormatRepository,
             final JournalEntryWritePlatformService journalEntryWritePlatformService, final NoteRepository noteRepository,
             final BusinessEventNotifierService businessEventNotifierService,
             final AccountTransfersWritePlatformService accountTransfersWritePlatformService,
@@ -157,8 +156,8 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
         BigDecimal availableBalance = savingsAccount.getWithdrawableBalance();
 
         if (availableBalance.compareTo(requiredAmount) < 0) {
-            throw new InsufficientAccountBalanceException("share.purchase",
-                    savingsAccount.getAccountBalance(), BigDecimal.ZERO, requiredAmount);
+            throw new InsufficientAccountBalanceException("share.purchase", savingsAccount.getAccountBalance(), BigDecimal.ZERO,
+                    requiredAmount);
         }
     }
 
@@ -328,8 +327,8 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                                 account.getSavingsAccount().releaseOnHoldAmount(holdTransaction.getAmount());
 
                                 // Create release transaction with the share purchase date
-                                SavingsAccountTransaction releaseTransaction = SavingsAccountTransaction
-                                        .releaseAmount(holdTransaction, transaction.getPurchasedDate());
+                                SavingsAccountTransaction releaseTransaction = SavingsAccountTransaction.releaseAmount(holdTransaction,
+                                        transaction.getPurchasedDate());
                                 this.savingsAccountTransactionRepository.saveAndFlush(releaseTransaction);
 
                                 // Link the release transaction to the hold transaction
@@ -339,20 +338,11 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                         }
 
                         // Now perform the transfer
-                        final AccountTransferDTO accountTransferDTO = new AccountTransferDTO(
-                                transaction.getPurchasedDate(),
-                                transaction.amount(),
-                                PortfolioAccountType.SAVINGS,
-                                PortfolioAccountType.SHARES,
-                                account.getSavingsAccount().getId(),
-                                account.getId(),
-                                "Share Purchase",
-                                null, null, null, null, null, null, null,
-                                AccountTransferType.ACCOUNT_TRANSFER.getValue(),
-                                null, null,
-                                org.apache.fineract.infrastructure.core.domain.ExternalId.empty(),
-                                null, null,
-                                account.getSavingsAccount(),
+                        final AccountTransferDTO accountTransferDTO = new AccountTransferDTO(transaction.getPurchasedDate(),
+                                transaction.amount(), PortfolioAccountType.SAVINGS, PortfolioAccountType.SHARES,
+                                account.getSavingsAccount().getId(), account.getId(), "Share Purchase", null, null, null, null, null, null,
+                                null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null, null,
+                                org.apache.fineract.infrastructure.core.domain.ExternalId.empty(), null, null, account.getSavingsAccount(),
                                 Boolean.TRUE, Boolean.FALSE);
                         this.accountTransfersWritePlatformService.transferFunds(accountTransferDTO);
                     }
@@ -502,8 +492,8 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                                     account.getSavingsAccount().releaseOnHoldAmount(holdTransaction.getAmount());
 
                                     // Create release transaction with the share purchase date
-                                    SavingsAccountTransaction releaseTransaction = SavingsAccountTransaction
-                                            .releaseAmount(holdTransaction, transaction.getPurchasedDate());
+                                    SavingsAccountTransaction releaseTransaction = SavingsAccountTransaction.releaseAmount(holdTransaction,
+                                            transaction.getPurchasedDate());
                                     this.savingsAccountTransactionRepository.saveAndFlush(releaseTransaction);
 
                                     // Link the release transaction to the hold transaction
@@ -513,21 +503,12 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                             }
 
                             // Now perform the transfer
-                            final AccountTransferDTO accountTransferDTO = new AccountTransferDTO(
-                                    transaction.getPurchasedDate(),
-                                    transaction.amount(),
-                                    PortfolioAccountType.SAVINGS,
-                                    PortfolioAccountType.SHARES,
-                                    account.getSavingsAccount().getId(),
-                                    account.getId(),
-                                    "Additional Share Purchase",
-                                    null, null, null, null, null, null, null,
-                                    AccountTransferType.ACCOUNT_TRANSFER.getValue(),
-                                    null, null,
-                                    org.apache.fineract.infrastructure.core.domain.ExternalId.empty(),
-                                    null, null,
-                                    account.getSavingsAccount(),
-                                    Boolean.TRUE, Boolean.FALSE);
+                            final AccountTransferDTO accountTransferDTO = new AccountTransferDTO(transaction.getPurchasedDate(),
+                                    transaction.amount(), PortfolioAccountType.SAVINGS, PortfolioAccountType.SHARES,
+                                    account.getSavingsAccount().getId(), account.getId(), "Additional Share Purchase", null, null, null,
+                                    null, null, null, null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null, null,
+                                    org.apache.fineract.infrastructure.core.domain.ExternalId.empty(), null, null,
+                                    account.getSavingsAccount(), Boolean.TRUE, Boolean.FALSE);
                             this.accountTransfersWritePlatformService.transferFunds(accountTransferDTO);
                         }
                     }

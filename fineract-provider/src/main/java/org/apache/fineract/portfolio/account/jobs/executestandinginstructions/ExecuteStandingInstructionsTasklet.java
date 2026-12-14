@@ -48,10 +48,10 @@ import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.exception.InsufficientAccountBalanceException;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountReadPlatformService;
 import org.springframework.batch.core.ExitStatus;
-import org.springframework.batch.core.StepContribution;
 import org.springframework.batch.core.scope.context.ChunkContext;
+import org.springframework.batch.core.step.StepContribution;
 import org.springframework.batch.core.step.tasklet.Tasklet;
-import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -75,12 +75,12 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
         List<StandingInstructionExecutionResult> results = new ArrayList<>();
         for (StandingInstructionData data : instructionData) {
             boolean isDueForTransfer = false;
-            AccountTransferRecurrenceType recurrenceType = data.getRecurrenceType();
-            StandingInstructionType instructionType = data.getInstructionType();
+            AccountTransferRecurrenceType recurrenceType = data.getRecurrenceTypeEnum();
+            StandingInstructionType instructionType = data.getInstructionTypeEnum();
             LocalDate transactionDate = DateUtils.getBusinessLocalDate();
             if (recurrenceType.isPeriodicRecurrence()) {
                 final ScheduledDateGenerator scheduledDateGenerator = new DefaultScheduledDateGenerator();
-                PeriodFrequencyType frequencyType = data.getRecurrenceFrequency();
+                PeriodFrequencyType frequencyType = data.getRecurrenceFrequencyEnum();
                 LocalDate startDate = data.getValidFrom();
                 if (frequencyType.isMonthly()) {
                     startDate = startDate.withDayOfMonth(data.getRecurrenceOnDay());
@@ -100,7 +100,7 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
             BigDecimal transactionAmount = data.getAmount() == null ? BigDecimal.ZERO : data.getAmount();
             boolean isInactiveLoan = false;
             Integer currentLoanStatus = null;
-            if (PortfolioAccountType.LOAN.equals(data.getToAccountType())) {
+            if (PortfolioAccountType.LOAN.equals(data.getToAccountTypeEnum())) {
                 StandingInstructionDuesData duesData = standingInstructionReadPlatformService
                         .retriveLoanDuesData(data.getToAccount().getId());
                 currentLoanStatus = duesData.loanStatus();
@@ -110,7 +110,7 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
                         isDueForTransfer = false;
                     }
                 } else if (recurrenceType.isDuesRecurrence() || (isDueForTransfer && instructionType.isDuesAmoutTransfer())) {
-                    if (data.getInstructionType().isDuesAmoutTransfer()) {
+                    if (data.getInstructionTypeEnum().isDuesAmoutTransfer()) {
                         transactionAmount = duesData.totalDueAmount();
                     }
                     if (recurrenceType.isDuesRecurrence()) {
@@ -123,8 +123,9 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
                 final BigDecimal originalAmount = transactionAmount;
                 boolean insufficientBalance = false;
                 boolean partialPayment = false;
-                if (!isInactiveLoan && data.getFromAccountType().isSavingsAccount()) {
-                    final SavingsAccountData savingsAccountData = savingsAccountReadPlatformService.retrieveOne(data.getFromAccount().getId());
+                if (!isInactiveLoan && data.getFromAccountTypeEnum().isSavingsAccount()) {
+                    final SavingsAccountData savingsAccountData = savingsAccountReadPlatformService
+                            .retrieveOne(data.getFromAccount().getId());
                     final BigDecimal availableBalance = savingsAccountData.getSummary().getAvailableBalance();
                     if (availableBalance == null || availableBalance.compareTo(BigDecimal.ZERO) <= 0) {
                         insufficientBalance = true;
@@ -154,14 +155,14 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
                         final boolean isRegularTransaction = true;
                         final boolean isExceptionForBalanceCheck = false;
                         AccountTransferDTO accountTransferDTO = new AccountTransferDTO(transactionDate, finalAmount,
-                                finalData.getFromAccountType(), finalData.getToAccountType(), finalData.getFromAccount().getId(),
+                                finalData.getFromAccountTypeEnum(), finalData.getToAccountTypeEnum(), finalData.getFromAccount().getId(),
                                 finalData.getToAccount().getId(), finalData.getName() + " Standing instruction trasfer ", null, null, null,
-                                null, finalData.toTransferType(), null, null, finalData.getTransferType().getValue(), null, null,
+                                null, finalData.toTransferType(), null, null, finalData.getTransferTypeEnum().getValue(), null, null,
                                 ExternalId.empty(), null, null, fromSavingsAccount, isRegularTransaction, isExceptionForBalanceCheck);
 
                         StandingInstructionExecutionResult res = executeTransfer(accountTransferDTO, finalData.getId(),
-                                finalInsufficientBalance, finalPartialPayment, originalAmount, finalIsInactiveLoan, finalToLoanId, finalLoanStatus,
-                                finalData.getFromAccount().getAccountNo(), finalData.getToAccount().getAccountNo());
+                                finalInsufficientBalance, finalPartialPayment, originalAmount, finalIsInactiveLoan, finalToLoanId,
+                                finalLoanStatus, finalData.getFromAccount().getAccountNo(), finalData.getToAccount().getAccountNo());
 
                         if (res.isSuccess()) {
                             final String updateQuery = "UPDATE m_account_transfer_standing_instructions SET last_run_date = ? where id = ?";
@@ -173,7 +174,8 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
                     });
                 } catch (Exception e) {
                     log.error("Error executing standing instruction {}", finalData.getId(), e);
-                    result = StandingInstructionExecutionResult.failure(finalData.getId(), finalAmount, "System error: " + e.getMessage(), List.of(e));
+                    result = StandingInstructionExecutionResult.failure(finalData.getId(), finalAmount, "System error: " + e.getMessage(),
+                            List.of(e));
                 }
 
                 if (result != null) {
@@ -184,7 +186,7 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
                 }
             }
         }
-        
+
         // Final Job-Level Log Aggregation
         StringBuilder summaryLog = new StringBuilder("Standing Instructions Job Execution Summary: ");
         int total = instructionData.size();
@@ -199,7 +201,7 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
         }
         log.info("Processed {}/{} instructions. Details: {}", processed, total, summaryLog.toString());
         contribution.setExitStatus(new ExitStatus("COMPLETED", summaryLog.toString()));
-        
+
         // Record results to individual history tables at the end (batched/sequential but outside loop)
         for (StandingInstructionExecutionResult result : results) {
             logHistoryIndependent(result.getInstructionId(), result);
@@ -211,16 +213,19 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
     }
 
     private StandingInstructionExecutionResult executeTransfer(final AccountTransferDTO accountTransferDTO, final Long instructionId,
-                                                       final boolean isInsufficientBalance, final boolean isPartialPayment, final BigDecimal originalAmount, final boolean isInactiveLoan,
-                                                       final Long toLoanId, final Integer currentLoanStatus, final String fromAccountNo, final String toAccountNo) {
+            final boolean isInsufficientBalance, final boolean isPartialPayment, final BigDecimal originalAmount,
+            final boolean isInactiveLoan, final Long toLoanId, final Integer currentLoanStatus, final String fromAccountNo,
+            final String toAccountNo) {
         boolean transactionFailed = false;
         List<Throwable> caughtErrors = new ArrayList<>();
         StringBuilder errorLog = new StringBuilder();
         if (isInactiveLoan) {
-            errorLog.append("Loan [ID: ").append(toLoanId).append(", No: ").append(toAccountNo).append("] has status ").append(currentLoanStatus).append(", it cannot receive payments. ");
+            errorLog.append("Loan [ID: ").append(toLoanId).append(", No: ").append(toAccountNo).append("] has status ")
+                    .append(currentLoanStatus).append(", it cannot receive payments. ");
         } else if (isInsufficientBalance) {
-            errorLog.append("Skipped: Insufficient balance for Savings Account [ID: ").append(accountTransferDTO.getFromAccountId()).append(", No: ").append(fromAccountNo)
-                    .append("] to Loan [ID: ").append(toLoanId).append(", No: ").append(toAccountNo).append("]. ");
+            errorLog.append("Skipped: Insufficient balance for Savings Account [ID: ").append(accountTransferDTO.getFromAccountId())
+                    .append(", No: ").append(fromAccountNo).append("] to Loan [ID: ").append(toLoanId).append(", No: ").append(toAccountNo)
+                    .append("]. ");
         } else if (isPartialPayment) {
             errorLog.append("Partial settlement: Required ").append(originalAmount).append(", Paid ")
                     .append(accountTransferDTO.getTransactionAmount()).append(". ");
@@ -236,16 +241,16 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
             }
         } catch (final PlatformApiDataValidationException e) {
             transactionFailed = true;
-            caughtErrors.add(new Exception("Validation exception while transfering funds for standing Instruction id" + instructionId + " from "
-                    + accountTransferDTO.getFromAccountId() + " to " + accountTransferDTO.getToAccountId(), e));
+            caughtErrors.add(new Exception("Validation exception while transfering funds for standing Instruction id" + instructionId
+                    + " from " + accountTransferDTO.getFromAccountId() + " to " + accountTransferDTO.getToAccountId(), e));
             errorLog.append("Validation exception while trasfering funds ").append(e.getDefaultUserMessage());
         } catch (final InsufficientAccountBalanceException e) {
             // Business condition, log it but don't fail the job
             errorLog.append("InsufficientAccountBalance Exception (Service Level) ");
         } catch (final AbstractPlatformServiceUnavailableException e) {
             transactionFailed = true;
-            caughtErrors.add(new Exception("Platform exception while trasfering funds for standing Instruction id" + instructionId + " from "
-                    + accountTransferDTO.getFromAccountId() + " to " + accountTransferDTO.getToAccountId(), e));
+            caughtErrors.add(new Exception("Platform exception while trasfering funds for standing Instruction id" + instructionId
+                    + " from " + accountTransferDTO.getFromAccountId() + " to " + accountTransferDTO.getToAccountId(), e));
             errorLog.append("Platform exception while trasfering funds ").append(e.getDefaultUserMessage());
         } catch (Exception e) {
             transactionFailed = true;
@@ -255,9 +260,11 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
         }
 
         if (transactionFailed) {
-            return StandingInstructionExecutionResult.failure(instructionId, accountTransferDTO.getTransactionAmount(), errorLog.toString(), caughtErrors);
+            return StandingInstructionExecutionResult.failure(instructionId, accountTransferDTO.getTransactionAmount(), errorLog.toString(),
+                    caughtErrors);
         } else {
-            return StandingInstructionExecutionResult.success(instructionId, accountTransferDTO.getTransactionAmount(), errorLog.toString());
+            return StandingInstructionExecutionResult.success(instructionId, accountTransferDTO.getTransactionAmount(),
+                    errorLog.toString());
         }
     }
 
@@ -295,7 +302,8 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
         private final List<Throwable> caughtErrors;
         private final Long instructionId;
 
-        private StandingInstructionExecutionResult(Long instructionId, boolean success, BigDecimal amount, String errorLog, List<Throwable> caughtErrors) {
+        private StandingInstructionExecutionResult(Long instructionId, boolean success, BigDecimal amount, String errorLog,
+                List<Throwable> caughtErrors) {
             this.instructionId = instructionId;
             this.success = success;
             this.amount = amount;
@@ -307,7 +315,8 @@ public class ExecuteStandingInstructionsTasklet implements Tasklet {
             return new StandingInstructionExecutionResult(instructionId, true, amount, errorLog, new ArrayList<>());
         }
 
-        public static StandingInstructionExecutionResult failure(Long instructionId, BigDecimal amount, String errorLog, List<Throwable> caughtErrors) {
+        public static StandingInstructionExecutionResult failure(Long instructionId, BigDecimal amount, String errorLog,
+                List<Throwable> caughtErrors) {
             return new StandingInstructionExecutionResult(instructionId, false, amount, errorLog, caughtErrors);
         }
 

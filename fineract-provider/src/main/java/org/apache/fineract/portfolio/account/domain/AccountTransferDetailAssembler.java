@@ -224,8 +224,8 @@ public class AccountTransferDetailAssembler {
         final Office toOffice = toShareAccount.getOffice();
         final Client toClient = toShareAccount.getClient();
 
-        return AccountTransferDetails.savingsToSharesTransfer(fromOffice, fromClient, fromSavingsAccount, toOffice, toClient, toShareAccount,
-                transferType);
+        return AccountTransferDetails.savingsToSharesTransfer(fromOffice, fromClient, fromSavingsAccount, toOffice, toClient,
+                toShareAccount, transferType);
     }
 
     public AccountTransferDetails assembleSharesToSavingsTransfer(ShareAccount fromShareAccount, SavingsAccount toSavingsAccount,
@@ -235,8 +235,8 @@ public class AccountTransferDetailAssembler {
         final Office toOffice = toSavingsAccount.office();
         final Client toClient = toSavingsAccount.getClient();
 
-        return AccountTransferDetails.sharesToSavingsTransfer(fromOffice, fromClient, fromShareAccount, toOffice, toClient, toSavingsAccount,
-                transferType);
+        return AccountTransferDetails.sharesToSavingsTransfer(fromOffice, fromClient, fromShareAccount, toOffice, toClient,
+                toSavingsAccount, transferType);
     }
 
     public ShareAccountRepositoryWrapper getShareAccountRepository() {

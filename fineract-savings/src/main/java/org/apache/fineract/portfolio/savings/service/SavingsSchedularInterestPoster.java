@@ -130,27 +130,27 @@ public class SavingsSchedularInterestPoster {
                     final String key = savingsAccountTransactionData.getRefNo();
                     final SavingsAccountTransactionData dataFromFetch = savingsAccountTransactionDataHashMap.get(key);
                     if (dataFromFetch == null || dataFromFetch.getId() == null) {
-                        throw new IllegalStateException(
-                                "Interest posting transaction not found after insert for refNo=" + key + ", savingsAccountId="
-                                        + savingsAccountData.getId());
+                        throw new IllegalStateException("Interest posting transaction not found after insert for refNo=" + key
+                                + ", savingsAccountId=" + savingsAccountData.getId());
                     }
                     savingsAccountTransactionData.setId(dataFromFetch.getId());
-                    // Use the GL accounts selected for this transaction (cash: interest-on-savings; accrual: interest-payable).
-                    // Do not key off interest-on-savings alone — that wrongly entered the JE path for cash products while
+                    // Use the GL accounts selected for this transaction (cash: interest-on-savings; accrual:
+                    // interest-payable).
+                    // Do not key off interest-on-savings alone — that wrongly entered the JE path for cash products
+                    // while
                     // debit was still interest-payable (0), causing FK failures and rolling back interest inserts.
                     final Long debitAccountId = savingsAccountTransactionData.getAccountDebit();
                     final Long creditAccountId = savingsAccountTransactionData.getAccountCredit();
                     if (isValidGlAccountId(debitAccountId) && isValidGlAccountId(creditAccountId)) {
                         OffsetDateTime auditDatetime = DateUtils.getAuditOffsetDateTime();
-                        paramsForGLInsertion.add(
-                                new Object[] { creditAccountId, savingsAccountData.getOfficeId(), null, currencyCode,
-                                        SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId().toString(),
-                                        savingsAccountTransactionData.getId(), null, false, null, false,
-                                        savingsAccountTransactionData.getTransactionDate(), JournalEntryType.CREDIT.getValue().longValue(),
-                                        savingsAccountTransactionData.getAmount(), null, JournalEntryType.CREDIT.getValue().longValue(),
-                                        savingsAccountData.getId(), auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO,
-                                        null, savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
-                                        DateUtils.getBusinessLocalDate() });
+                        paramsForGLInsertion.add(new Object[] { creditAccountId, savingsAccountData.getOfficeId(), null, currencyCode,
+                                SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId().toString(),
+                                savingsAccountTransactionData.getId(), null, false, null, false,
+                                savingsAccountTransactionData.getTransactionDate(), JournalEntryType.CREDIT.getValue().longValue(),
+                                savingsAccountTransactionData.getAmount(), null, JournalEntryType.CREDIT.getValue().longValue(),
+                                savingsAccountData.getId(), auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO, null,
+                                savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
+                                DateUtils.getBusinessLocalDate() });
 
                         paramsForGLInsertion.add(new Object[] { debitAccountId, savingsAccountData.getOfficeId(), null, currencyCode,
                                 SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId().toString(),

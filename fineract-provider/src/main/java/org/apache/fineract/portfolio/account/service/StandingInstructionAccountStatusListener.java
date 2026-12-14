@@ -22,7 +22,6 @@ import jakarta.annotation.PostConstruct;
 import java.util.Collection;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.fineract.infrastructure.event.business.BusinessEventListener;
 import org.apache.fineract.infrastructure.event.business.domain.loan.LoanCloseAsRescheduleBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.LoanCloseBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.LoanRejectedBusinessEvent;
@@ -83,8 +82,7 @@ public class StandingInstructionAccountStatusListener {
     private void handleSavingsTerminalStatus(SavingsAccount savingsAccount) {
         Collection<AccountTransferStandingInstruction> instructions = standingInstructionRepository
                 .findBySavingsAccountAndStatus(savingsAccount, StandingInstructionStatus.ACTIVE.getValue());
-        disableStandingInstructions(instructions,
-                "Associated Savings Account " + savingsAccount.getId() + " is now in a terminal state");
+        disableStandingInstructions(instructions, "Associated Savings Account " + savingsAccount.getId() + " is now in a terminal state");
     }
 
     private void disableStandingInstructions(Collection<AccountTransferStandingInstruction> instructions, String reason) {

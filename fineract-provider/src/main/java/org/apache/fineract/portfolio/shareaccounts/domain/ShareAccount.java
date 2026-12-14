@@ -547,7 +547,8 @@ public class ShareAccount extends AbstractPersistableCustom<Long> {
     public void recalculateSummary() {
         this.totalSharesApproved = 0L;
         this.totalSharesPending = 0L;
-        if (this.status != null && !(this.status.equals(ShareAccountStatusType.REJECTED.getValue()) || this.status.equals(ShareAccountStatusType.CLOSED.getValue()))) {
+        if (this.status != null && !(this.status.equals(ShareAccountStatusType.REJECTED.getValue())
+                || this.status.equals(ShareAccountStatusType.CLOSED.getValue()))) {
             for (final ShareAccountTransaction transaction : this.shareAccountTransactions) {
                 if (transaction.isActive()) {
                     if (transaction.isPurchasTransaction() || transaction.isTransferInTransaction()) {

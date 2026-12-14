@@ -74,8 +74,8 @@ public class ShareAccountTransferIntegrationTests {
         final Map<String, Object> transferResponse = ShareAccountTransactionHelper.transferShares(fromAccountId, toAccountId, TRANSFER_DATE,
                 "5", this.requestSpec, this.responseSpec);
         assertNotNull(transferResponse.get("resourceId"));
-        assertEquals(toAccountId.longValue(), ((Number) ((Map<String, Object>) transferResponse.get("changes")).get("toShareAccountId"))
-                .longValue());
+        assertEquals(toAccountId.longValue(),
+                ((Number) ((Map<String, Object>) transferResponse.get("changes")).get("toShareAccountId")).longValue());
 
         final Map<String, Object> fromAccount = ShareAccountTransactionHelper.retrieveShareAccount(fromAccountId, this.requestSpec,
                 this.responseSpec);
@@ -85,8 +85,8 @@ public class ShareAccountTransferIntegrationTests {
         assertEquals("20", String.valueOf(((Map<String, Object>) fromAccount.get("summary")).get("totalApprovedShares")));
         assertEquals("15", String.valueOf(((Map<String, Object>) toAccount.get("summary")).get("totalApprovedShares")));
 
-        assertTrue(hasTransactionType((List<Map<String, Object>>) fromAccount.get("purchasedShares"),
-                "purchasedSharesType.transferred.out"));
+        assertTrue(
+                hasTransactionType((List<Map<String, Object>>) fromAccount.get("purchasedShares"), "purchasedSharesType.transferred.out"));
         assertTrue(hasTransactionType((List<Map<String, Object>>) toAccount.get("purchasedShares"), "purchasedSharesType.transferred.in"));
 
         final Long outTxnId = findTransactionIdByType((List<Map<String, Object>>) fromAccount.get("purchasedShares"),
