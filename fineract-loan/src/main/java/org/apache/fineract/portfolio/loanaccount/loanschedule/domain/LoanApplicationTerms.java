@@ -22,6 +22,7 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
+import java.time.Year;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -42,6 +43,8 @@ import org.apache.fineract.portfolio.common.domain.DayOfWeekType;
 import org.apache.fineract.portfolio.common.domain.DaysInMonthType;
 import org.apache.fineract.portfolio.common.domain.DaysInYearCustomStrategyType;
 import org.apache.fineract.portfolio.common.domain.DaysInYearType;
+import org.apache.fineract.portfolio.common.domain.MonthEndDueDateStrategy;
+import org.apache.fineract.portfolio.common.domain.MonthlyDueDateResolver;
 import org.apache.fineract.portfolio.common.domain.NthDayType;
 import org.apache.fineract.portfolio.common.domain.PeriodFrequencyType;
 import org.apache.fineract.portfolio.loanaccount.data.DisbursementData;
@@ -64,6 +67,7 @@ import org.apache.fineract.portfolio.loanproduct.domain.InterestRecalculationCom
 import org.apache.fineract.portfolio.loanproduct.domain.LoanPreCloseInterestCalculationStrategy;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanProductRelatedDetail;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanRescheduleStrategyMethod;
+import org.apache.fineract.portfolio.loanproduct.domain.LoanSupportedFeeRefundTypes;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanSupportedInterestRefundTypes;
 import org.apache.fineract.portfolio.loanproduct.domain.RecalculationFrequencyType;
 import org.apache.fineract.portfolio.loanproduct.domain.RepaymentStartDateType;
@@ -86,6 +90,12 @@ public final class LoanApplicationTerms {
     private Integer repaymentEvery;
     @Getter
     private PeriodFrequencyType repaymentPeriodFrequencyType;
+    /** First due day of the month of a SEMI_MONTHLY loan. */
+    @Getter
+    private Integer firstRepaymentDayOfMonth;
+    /** Second due day of the month of a SEMI_MONTHLY loan; 31 is the last day of the month. */
+    @Getter
+    private Integer secondRepaymentDayOfMonth;
 
     private long variationDays = 0L;
     @Getter
@@ -286,6 +296,7 @@ public final class LoanApplicationTerms {
     private LoanScheduleProcessingType loanScheduleProcessingType;
     private boolean enableAccrualActivityPosting;
     private List<LoanSupportedInterestRefundTypes> supportedInterestRefundTypes;
+    private List<LoanSupportedFeeRefundTypes> supportedFeeRefundTypes;
     private LoanChargeOffBehaviour chargeOffBehaviour;
     private boolean interestRecognitionOnDisbursementDate;
     private DaysInYearCustomStrategyType daysInYearCustomStrategy;
@@ -300,6 +311,8 @@ public final class LoanApplicationTerms {
     private boolean merchantBuyDownFee;
     @Getter
     private boolean allowFullTermForTranche = false;
+    @Getter
+    private MonthEndDueDateStrategy monthEndDueDateStrategy;
 
     private LoanApplicationTerms(Builder builder) {
         this.currency = builder.currency;
@@ -318,6 +331,8 @@ public final class LoanApplicationTerms {
         this.daysInYearType = builder.daysInYearType;
         this.variationsDataWrapper = builder.variationsDataWrapper;
         this.fixedLength = builder.fixedLength;
+        this.firstRepaymentDayOfMonth = builder.firstRepaymentDayOfMonth;
+        this.secondRepaymentDayOfMonth = builder.secondRepaymentDayOfMonth;
         this.inArrearsTolerance = builder.inArrearsTolerance;
         this.disbursementDatas = builder.disbursementDatas;
         this.submittedOnDate = builder.submittedOnDate;
@@ -326,6 +341,7 @@ public final class LoanApplicationTerms {
         this.disbursedAmountPercentageForDownPayment = builder.downPaymentPercentage;
         this.interestRecognitionOnDisbursementDate = builder.interestRecognitionOnDisbursementDate != null
                 && builder.interestRecognitionOnDisbursementDate;
+        this.daysInYearCustomStrategy = builder.daysInYearCustomStrategy;
         if (isDownPaymentEnabled) {
             this.downPaymentAmount = Money.of(getCurrency(),
                     MathUtil.percentageOf(getPrincipal().getAmount(), getDisbursedAmountPercentageForDownPayment(), builder.mc),
@@ -348,6 +364,7 @@ public final class LoanApplicationTerms {
         this.allowFullTermForTranche = builder.allowFullTermForTranche;
         this.interestMethod = builder.interestMethod;
         this.allowPartialPeriodInterestCalculation = builder.allowPartialPeriodInterestCalculation;
+        this.monthEndDueDateStrategy = builder.monthEndDueDateStrategy;
     }
 
     public static class Builder {
@@ -369,6 +386,8 @@ public final class LoanApplicationTerms {
         private DaysInYearType daysInYearType;
         private LoanTermVariationsDataWrapper variationsDataWrapper;
         private Integer fixedLength;
+        private Integer firstRepaymentDayOfMonth;
+        private Integer secondRepaymentDayOfMonth;
         private Money inArrearsTolerance;
         private List<DisbursementData> disbursementDatas;
         private BigDecimal downPaymentPercentage;
@@ -378,6 +397,7 @@ public final class LoanApplicationTerms {
         private MathContext mc;
         private Boolean interestRecognitionOnDisbursementDate;
         private DaysInYearCustomStrategyType daysInYearCustomStrategy;
+        private MonthEndDueDateStrategy monthEndDueDateStrategy;
         private boolean enableIncomeCapitalization;
         private LoanCapitalizedIncomeCalculationType capitalizedIncomeCalculationType;
         private LoanCapitalizedIncomeStrategy capitalizedIncomeStrategy;
@@ -462,6 +482,16 @@ public final class LoanApplicationTerms {
 
         public Builder daysInYearType(DaysInYearType daysInYearType) {
             this.daysInYearType = daysInYearType;
+            return this;
+        }
+
+        public Builder firstRepaymentDayOfMonth(Integer firstRepaymentDayOfMonth) {
+            this.firstRepaymentDayOfMonth = firstRepaymentDayOfMonth;
+            return this;
+        }
+
+        public Builder secondRepaymentDayOfMonth(Integer secondRepaymentDayOfMonth) {
+            this.secondRepaymentDayOfMonth = secondRepaymentDayOfMonth;
             return this;
         }
 
@@ -574,6 +604,11 @@ public final class LoanApplicationTerms {
             return this;
         }
 
+        public Builder monthEndDueDateStrategy(MonthEndDueDateStrategy monthEndDueDateStrategy) {
+            this.monthEndDueDateStrategy = monthEndDueDateStrategy;
+            return this;
+        }
+
     }
 
     public static LoanApplicationTerms assembleFrom(LoanRepaymentScheduleModelData modelData, MathContext mc) {
@@ -592,6 +627,8 @@ public final class LoanApplicationTerms {
                 .loanTermPeriodFrequencyType(PeriodFrequencyType.valueOf(modelData.repaymentFrequencyType()))
                 .numberOfRepayments(modelData.numberOfRepayments()).repaymentEvery(modelData.repaymentFrequency())
                 .repaymentPeriodFrequencyType(PeriodFrequencyType.valueOf(modelData.repaymentFrequencyType()))
+                .firstRepaymentDayOfMonth(modelData.firstRepaymentDayOfMonth())
+                .secondRepaymentDayOfMonth(modelData.secondRepaymentDayOfMonth())
                 .interestRatePerPeriod(modelData.annualNominalInterestRate())
                 .interestRatePeriodFrequencyType(PeriodFrequencyType.valueOf(modelData.repaymentFrequencyType()))
                 .annualNominalInterestRate(modelData.annualNominalInterestRate()).principal(principal)
@@ -603,13 +640,15 @@ public final class LoanApplicationTerms {
                 .interestRecognitionOnDisbursementDate(modelData.interestRecognitionOnDisbursementDate())
                 .daysInYearCustomStrategy(modelData.daysInYearCustomStrategy()).interestMethod(modelData.interestMethod())
                 .allowPartialPeriodInterestCalculation(modelData.allowPartialPeriodInterestCalculation())
-                .allowFullTermForTranche(modelData.allowFullTermForTranche()).mc(mc).build();
+                .allowFullTermForTranche(modelData.allowFullTermForTranche()).monthEndDueDateStrategy(modelData.monthEndDueDateStrategy())
+                .mc(mc).build();
     }
 
     public static LoanApplicationTerms assembleFrom(final CurrencyData currency, final Integer loanTermFrequency,
             final PeriodFrequencyType loanTermPeriodFrequencyType, final Integer numberOfRepayments, final Integer repaymentEvery,
-            final PeriodFrequencyType repaymentPeriodFrequencyType, Integer nthDay, DayOfWeekType weekDayType,
-            final AmortizationMethod amortizationMethod, final InterestMethod interestMethod, final BigDecimal interestRatePerPeriod,
+            final PeriodFrequencyType repaymentPeriodFrequencyType, final Integer firstRepaymentDayOfMonth,
+            final Integer secondRepaymentDayOfMonth, Integer nthDay, DayOfWeekType weekDayType, final AmortizationMethod amortizationMethod,
+            final InterestMethod interestMethod, final BigDecimal interestRatePerPeriod,
             final PeriodFrequencyType interestRatePeriodFrequencyType, final BigDecimal annualNominalInterestRate,
             final InterestCalculationPeriodMethod interestCalculationPeriodMethod, final boolean allowPartialPeriodInterestCalculation,
             final Money principalMoney, final LocalDate expectedDisbursementDate, final LocalDate repaymentsStartingFromDate,
@@ -634,35 +673,37 @@ public final class LoanApplicationTerms {
             final LocalDate submittedOnDate, final LoanScheduleType loanScheduleType,
             final LoanScheduleProcessingType loanScheduleProcessingType, final Integer fixedLength,
             final boolean enableAccrualActivityPosting, final List<LoanSupportedInterestRefundTypes> supportedInterestRefundTypes,
-            final LoanChargeOffBehaviour chargeOffBehaviour, final boolean interestRecognitionOnDisbursementDate,
-            final DaysInYearCustomStrategyType daysInYearCustomStrategy, final boolean enableIncomeCapitalization,
-            final LoanCapitalizedIncomeCalculationType capitalizedIncomeCalculationType,
+            final List<LoanSupportedFeeRefundTypes> supportedFeeRefundTypes, final LoanChargeOffBehaviour chargeOffBehaviour,
+            final boolean interestRecognitionOnDisbursementDate, final DaysInYearCustomStrategyType daysInYearCustomStrategy,
+            final boolean enableIncomeCapitalization, final LoanCapitalizedIncomeCalculationType capitalizedIncomeCalculationType,
             final LoanCapitalizedIncomeStrategy capitalizedIncomeStrategy, final LoanCapitalizedIncomeType capitalizedIncomeType,
             final boolean enableBuyDownFee, final LoanBuyDownFeeCalculationType buyDownFeeCalculationType,
             final LoanBuyDownFeeStrategy buyDownFeeStrategy, final LoanBuyDownFeeIncomeType buyDownFeeIncomeType,
-            final boolean merchantBuyDownFee, final boolean allowFullTermForTranche) {
+            final boolean merchantBuyDownFee, final boolean allowFullTermForTranche,
+            final MonthEndDueDateStrategy monthEndDueDateStrategy) {
 
         final LoanRescheduleStrategyMethod rescheduleStrategyMethod = null;
         final CalendarHistoryDataWrapper calendarHistoryDataWrapper = null;
         return new LoanApplicationTerms(currency, loanTermFrequency, loanTermPeriodFrequencyType, numberOfRepayments, repaymentEvery,
-                repaymentPeriodFrequencyType, nthDay, weekDayType, amortizationMethod, interestMethod, interestRatePerPeriod,
-                interestRatePeriodFrequencyType, annualNominalInterestRate, interestCalculationPeriodMethod,
-                allowPartialPeriodInterestCalculation, principalMoney, expectedDisbursementDate, repaymentsStartingFromDate,
-                calculatedRepaymentsStartingFromDate, graceOnPrincipalPayment, recurringMoratoriumOnPrincipalPeriods,
-                graceOnInterestPayment, graceOnInterestCharged, interestChargedFromDate, inArrearsTolerance, multiDisburseLoan, emiAmount,
-                disbursementDatas, maxOutstandingBalance, graceOnArrearsAgeing, daysInMonthType, daysInYearType,
-                isInterestRecalculationEnabled, rescheduleStrategyMethod, interestRecalculationCompoundingMethod, restCalendarInstance,
-                recalculationFrequencyType, compoundingCalendarInstance, compoundingFrequencyType, principalThresholdForLastInstalment,
-                installmentAmountInMultiplesOf, preClosureInterestCalculationStrategy, loanCalendar, approvedAmount, loanTermVariations,
-                calendarHistoryDataWrapper, isInterestChargedFromDateSameAsDisbursalDateEnabled, numberOfDays,
-                isSkipRepaymentOnFirstDayOfMonth, holidayDetailDTO, allowCompoundingOnEod, isEqualAmortization, false,
-                isInterestToBeRecoveredFirstWhenGreaterThanEMI, fixedPrincipalPercentagePerInstallment,
-                isPrincipalCompoundingDisabledForOverdueLoans, enableDownPayment, disbursedAmountPercentageForDownPayment,
-                isAutoRepaymentForDownPaymentEnabled, repaymentStartDateType, submittedOnDate, loanScheduleType, loanScheduleProcessingType,
-                fixedLength, enableAccrualActivityPosting, supportedInterestRefundTypes, chargeOffBehaviour,
-                interestRecognitionOnDisbursementDate, daysInYearCustomStrategy, enableIncomeCapitalization,
-                capitalizedIncomeCalculationType, capitalizedIncomeStrategy, capitalizedIncomeType, enableBuyDownFee,
-                buyDownFeeCalculationType, buyDownFeeStrategy, buyDownFeeIncomeType, merchantBuyDownFee, allowFullTermForTranche);
+                repaymentPeriodFrequencyType, firstRepaymentDayOfMonth, secondRepaymentDayOfMonth, nthDay, weekDayType, amortizationMethod,
+                interestMethod, interestRatePerPeriod, interestRatePeriodFrequencyType, annualNominalInterestRate,
+                interestCalculationPeriodMethod, allowPartialPeriodInterestCalculation, principalMoney, expectedDisbursementDate,
+                repaymentsStartingFromDate, calculatedRepaymentsStartingFromDate, graceOnPrincipalPayment,
+                recurringMoratoriumOnPrincipalPeriods, graceOnInterestPayment, graceOnInterestCharged, interestChargedFromDate,
+                inArrearsTolerance, multiDisburseLoan, emiAmount, disbursementDatas, maxOutstandingBalance, graceOnArrearsAgeing,
+                daysInMonthType, daysInYearType, isInterestRecalculationEnabled, rescheduleStrategyMethod,
+                interestRecalculationCompoundingMethod, restCalendarInstance, recalculationFrequencyType, compoundingCalendarInstance,
+                compoundingFrequencyType, principalThresholdForLastInstalment, installmentAmountInMultiplesOf,
+                preClosureInterestCalculationStrategy, loanCalendar, approvedAmount, loanTermVariations, calendarHistoryDataWrapper,
+                isInterestChargedFromDateSameAsDisbursalDateEnabled, numberOfDays, isSkipRepaymentOnFirstDayOfMonth, holidayDetailDTO,
+                allowCompoundingOnEod, isEqualAmortization, false, isInterestToBeRecoveredFirstWhenGreaterThanEMI,
+                fixedPrincipalPercentagePerInstallment, isPrincipalCompoundingDisabledForOverdueLoans, enableDownPayment,
+                disbursedAmountPercentageForDownPayment, isAutoRepaymentForDownPaymentEnabled, repaymentStartDateType, submittedOnDate,
+                loanScheduleType, loanScheduleProcessingType, fixedLength, enableAccrualActivityPosting, supportedInterestRefundTypes,
+                supportedFeeRefundTypes, chargeOffBehaviour, interestRecognitionOnDisbursementDate, daysInYearCustomStrategy,
+                enableIncomeCapitalization, capitalizedIncomeCalculationType, capitalizedIncomeStrategy, capitalizedIncomeType,
+                enableBuyDownFee, buyDownFeeCalculationType, buyDownFeeStrategy, buyDownFeeIncomeType, merchantBuyDownFee,
+                allowFullTermForTranche, monthEndDueDateStrategy);
 
     }
 
@@ -720,33 +761,37 @@ public final class LoanApplicationTerms {
         LoanScheduleProcessingType loanScheduleProcessingType = loanProductRelatedDetail.getLoanScheduleProcessingType();
         final Integer fixedLength = loanProductRelatedDetail.getFixedLength();
         return new LoanApplicationTerms(currency, loanTermFrequency, loanTermPeriodFrequencyType, numberOfRepayments, repaymentEvery,
-                repaymentPeriodFrequencyType, ((nthDay != null) ? nthDay.getValue() : null), dayOfWeek, amortizationMethod, interestMethod,
-                interestRatePerPeriod, interestRatePeriodFrequencyType, annualNominalInterestRate, interestCalculationPeriodMethod,
-                allowPartialPeriodInterestCalculation, principalMoney, expectedDisbursementDate, repaymentsStartingFromDate,
-                calculatedRepaymentsStartingFromDate, graceOnPrincipalPayment, recurringMoratoriumOnPrincipalPeriods,
-                graceOnInterestPayment, graceOnInterestCharged, interestChargedFromDate, inArrearsTolerance, multiDisburseLoan, emiAmount,
-                disbursementDatas, maxOutstandingBalance, loanProductRelatedDetail.getGraceOnArrearsAgeing(), daysInMonthType,
-                daysInYearType, isInterestRecalculationEnabled, rescheduleStrategyMethod, compoundingMethod, restCalendarInstance,
-                recalculationFrequencyType, compoundingCalendarInstance, compoundingFrequencyType, principalThresholdForLastInstalment,
-                installmentAmountInMultiplesOf, loanPreClosureInterestCalculationStrategy, loanCalendar, approvedAmount, loanTermVariations,
-                calendarHistoryDataWrapper, isInterestChargedFromDateSameAsDisbursalDateEnabled, numberOfDays,
-                isSkipRepaymentOnFirstDayOfMonth, holidayDetailDTO, allowCompoundingOnEod, isEqualAmortization,
-                isFirstRepaymentDateAllowedOnHoliday, isInterestToBeRecoveredFirstWhenGreaterThanEMI,
-                fixedPrincipalPercentagePerInstallment, isPrincipalCompoundingDisabledForOverdueLoans, isDownPaymentEnabled,
-                disbursedAmountPercentageForDownPayment, isAutoRepaymentForDownPaymentEnabled, repaymentStartDateType, submittedOnDate,
-                loanScheduleType, loanScheduleProcessingType, fixedLength, loanProductRelatedDetail.isEnableAccrualActivityPosting(),
-                loanProductRelatedDetail.getSupportedInterestRefundTypes(), loanProductRelatedDetail.getChargeOffBehaviour(),
-                loanProductRelatedDetail.isInterestRecognitionOnDisbursementDate(), loanProductRelatedDetail.getDaysInYearCustomStrategy(),
-                loanProductRelatedDetail.isEnableIncomeCapitalization(), loanProductRelatedDetail.getCapitalizedIncomeCalculationType(),
-                loanProductRelatedDetail.getCapitalizedIncomeStrategy(), loanProductRelatedDetail.getCapitalizedIncomeType(),
-                loanProductRelatedDetail.isEnableBuyDownFee(), loanProductRelatedDetail.getBuyDownFeeCalculationType(),
-                loanProductRelatedDetail.getBuyDownFeeStrategy(), loanProductRelatedDetail.getBuyDownFeeIncomeType(),
-                loanProductRelatedDetail.isMerchantBuyDownFee(), allowFullTermForTranche);
+                repaymentPeriodFrequencyType, loanProductRelatedDetail.getFirstRepaymentDayOfMonth(),
+                loanProductRelatedDetail.getSecondRepaymentDayOfMonth(), ((nthDay != null) ? nthDay.getValue() : null), dayOfWeek,
+                amortizationMethod, interestMethod, interestRatePerPeriod, interestRatePeriodFrequencyType, annualNominalInterestRate,
+                interestCalculationPeriodMethod, allowPartialPeriodInterestCalculation, principalMoney, expectedDisbursementDate,
+                repaymentsStartingFromDate, calculatedRepaymentsStartingFromDate, graceOnPrincipalPayment,
+                recurringMoratoriumOnPrincipalPeriods, graceOnInterestPayment, graceOnInterestCharged, interestChargedFromDate,
+                inArrearsTolerance, multiDisburseLoan, emiAmount, disbursementDatas, maxOutstandingBalance,
+                loanProductRelatedDetail.getGraceOnArrearsAgeing(), daysInMonthType, daysInYearType, isInterestRecalculationEnabled,
+                rescheduleStrategyMethod, compoundingMethod, restCalendarInstance, recalculationFrequencyType, compoundingCalendarInstance,
+                compoundingFrequencyType, principalThresholdForLastInstalment, installmentAmountInMultiplesOf,
+                loanPreClosureInterestCalculationStrategy, loanCalendar, approvedAmount, loanTermVariations, calendarHistoryDataWrapper,
+                isInterestChargedFromDateSameAsDisbursalDateEnabled, numberOfDays, isSkipRepaymentOnFirstDayOfMonth, holidayDetailDTO,
+                allowCompoundingOnEod, isEqualAmortization, isFirstRepaymentDateAllowedOnHoliday,
+                isInterestToBeRecoveredFirstWhenGreaterThanEMI, fixedPrincipalPercentagePerInstallment,
+                isPrincipalCompoundingDisabledForOverdueLoans, isDownPaymentEnabled, disbursedAmountPercentageForDownPayment,
+                isAutoRepaymentForDownPaymentEnabled, repaymentStartDateType, submittedOnDate, loanScheduleType, loanScheduleProcessingType,
+                fixedLength, loanProductRelatedDetail.isEnableAccrualActivityPosting(),
+                loanProductRelatedDetail.getSupportedInterestRefundTypes(), loanProductRelatedDetail.getSupportedFeeRefundTypes(),
+                loanProductRelatedDetail.getChargeOffBehaviour(), loanProductRelatedDetail.isInterestRecognitionOnDisbursementDate(),
+                loanProductRelatedDetail.getDaysInYearCustomStrategy(), loanProductRelatedDetail.isEnableIncomeCapitalization(),
+                loanProductRelatedDetail.getCapitalizedIncomeCalculationType(), loanProductRelatedDetail.getCapitalizedIncomeStrategy(),
+                loanProductRelatedDetail.getCapitalizedIncomeType(), loanProductRelatedDetail.isEnableBuyDownFee(),
+                loanProductRelatedDetail.getBuyDownFeeCalculationType(), loanProductRelatedDetail.getBuyDownFeeStrategy(),
+                loanProductRelatedDetail.getBuyDownFeeIncomeType(), loanProductRelatedDetail.isMerchantBuyDownFee(),
+                allowFullTermForTranche, loanProductRelatedDetail.getMonthEndDueDateStrategy());
     }
 
     private LoanApplicationTerms(final CurrencyData currency, final Integer loanTermFrequency,
             final PeriodFrequencyType loanTermPeriodFrequencyType, final Integer numberOfRepayments, final Integer repaymentEvery,
-            final PeriodFrequencyType repaymentPeriodFrequencyType, final Integer nthDay, final DayOfWeekType weekDayType,
+            final PeriodFrequencyType repaymentPeriodFrequencyType, final Integer firstRepaymentDayOfMonth,
+            final Integer secondRepaymentDayOfMonth, final Integer nthDay, final DayOfWeekType weekDayType,
             final AmortizationMethod amortizationMethod, final InterestMethod interestMethod, final BigDecimal interestRatePerPeriod,
             final PeriodFrequencyType interestRatePeriodFrequencyType, final BigDecimal annualNominalInterestRate,
             final InterestCalculationPeriodMethod interestCalculationPeriodMethod, final boolean allowPartialPeriodInterestCalculation,
@@ -771,13 +816,15 @@ public final class LoanApplicationTerms {
             final BigDecimal disbursedAmountPercentageForDownPayment, final boolean isAutoRepaymentForDownPaymentEnabled,
             final RepaymentStartDateType repaymentStartDateType, final LocalDate submittedOnDate, final LoanScheduleType loanScheduleType,
             final LoanScheduleProcessingType loanScheduleProcessingType, final Integer fixedLength, boolean enableAccrualActivityPosting,
-            final List<LoanSupportedInterestRefundTypes> supportedInterestRefundTypes, final LoanChargeOffBehaviour chargeOffBehaviour,
+            final List<LoanSupportedInterestRefundTypes> supportedInterestRefundTypes,
+            final List<LoanSupportedFeeRefundTypes> supportedFeeRefundTypes, final LoanChargeOffBehaviour chargeOffBehaviour,
             final boolean interestRecognitionOnDisbursementDate, final DaysInYearCustomStrategyType daysInYearCustomStrategy,
             final boolean enableIncomeCapitalization, final LoanCapitalizedIncomeCalculationType capitalizedIncomeCalculationType,
             final LoanCapitalizedIncomeStrategy capitalizedIncomeStrategy, final LoanCapitalizedIncomeType capitalizedIncomeType,
             final boolean enableBuyDownFee, final LoanBuyDownFeeCalculationType buyDownFeeCalculationType,
             final LoanBuyDownFeeStrategy buyDownFeeStrategy, final LoanBuyDownFeeIncomeType buyDownFeeIncomeType,
-            final boolean merchantBuyDownFee, final boolean allowFullTermForTranche) {
+            final boolean merchantBuyDownFee, final boolean allowFullTermForTranche,
+            final MonthEndDueDateStrategy monthEndDueDateStrategy) {
 
         this.currency = currency;
         this.loanTermFrequency = loanTermFrequency;
@@ -785,6 +832,8 @@ public final class LoanApplicationTerms {
         this.numberOfRepayments = numberOfRepayments;
         this.repaymentEvery = repaymentEvery;
         this.repaymentPeriodFrequencyType = repaymentPeriodFrequencyType;
+        this.firstRepaymentDayOfMonth = firstRepaymentDayOfMonth;
+        this.secondRepaymentDayOfMonth = secondRepaymentDayOfMonth;
         this.nthDay = nthDay;
         this.weekDayType = weekDayType;
         this.amortizationMethod = amortizationMethod;
@@ -876,9 +925,11 @@ public final class LoanApplicationTerms {
         this.loanScheduleProcessingType = loanScheduleProcessingType;
         this.fixedLength = fixedLength;
         this.supportedInterestRefundTypes = supportedInterestRefundTypes;
+        this.supportedFeeRefundTypes = supportedFeeRefundTypes;
         this.chargeOffBehaviour = chargeOffBehaviour;
         this.interestRecognitionOnDisbursementDate = interestRecognitionOnDisbursementDate;
         this.daysInYearCustomStrategy = daysInYearCustomStrategy;
+        this.monthEndDueDateStrategy = monthEndDueDateStrategy;
         this.enableIncomeCapitalization = enableIncomeCapitalization;
         this.capitalizedIncomeCalculationType = capitalizedIncomeCalculationType;
         this.capitalizedIncomeStrategy = capitalizedIncomeStrategy;
@@ -954,7 +1005,7 @@ public final class LoanApplicationTerms {
         Money totalInterestCharged = this.principal.zero();
 
         switch (this.interestMethod) {
-            case FLAT:
+            case FLAT -> {
                 final Money totalInterestChargedForLoanTerm = calculateTotalFlatInterestDueWithoutGrace(calculator, mc);
 
                 final Money totalInterestPerInstallment = calculateTotalInterestPerInstallmentWithoutGrace(calculator, mc);
@@ -962,10 +1013,9 @@ public final class LoanApplicationTerms {
                 final Money totalGraceOnInterestCharged = totalInterestPerInstallment.multiplyRetainScale(getInterestChargingGrace(), mc);
 
                 totalInterestCharged = totalInterestChargedForLoanTerm.minus(totalGraceOnInterestCharged);
-            break;
-            case DECLINING_BALANCE:
-            case INVALID:
-            break;
+            }
+            case DECLINING_BALANCE, INVALID -> {
+            }
         }
 
         return totalInterestCharged;
@@ -977,10 +1027,9 @@ public final class LoanApplicationTerms {
         Money principalForInstallment = this.principal.zero();
 
         switch (this.interestMethod) {
-            case FLAT:
+            case FLAT ->
                 principalForInstallment = calculateTotalPrincipalPerPeriodWithoutGrace(mc, periodNumber, interestForThisInstallment);
-            break;
-            case DECLINING_BALANCE:
+            case DECLINING_BALANCE -> {
                 switch (this.amortizationMethod) {
                     case EQUAL_INSTALLMENTS:
                         Money totalPmtForThisInstallment = pmtForInstallment(calculator, outstandingBalance, periodNumber, mc);
@@ -993,9 +1042,9 @@ public final class LoanApplicationTerms {
                     case INVALID:
                     break;
                 }
-            break;
-            case INVALID:
-            break;
+            }
+            case INVALID -> {
+            }
         }
 
         return principalForInstallment;
@@ -1020,23 +1069,16 @@ public final class LoanApplicationTerms {
     private LocalDate getPeriodEndDate(final LocalDate startDate) {
         LocalDate dueRepaymentPeriodDate = startDate;
         switch (this.repaymentPeriodFrequencyType) {
-            case DAYS:
-                dueRepaymentPeriodDate = startDate.plusDays(this.repaymentEvery);
-            break;
-            case WEEKS:
-                dueRepaymentPeriodDate = startDate.plusWeeks(this.repaymentEvery);
-            break;
-            case MONTHS:
-                dueRepaymentPeriodDate = startDate.plusMonths(this.repaymentEvery);
-            break;
-            case YEARS:
-                dueRepaymentPeriodDate = startDate.plusYears(this.repaymentEvery);
-            break;
-            case INVALID:
-            break;
-            case WHOLE_TERM:
-            // TODO: Implement getPeriodEndDate for WHOLE_TERM
-            break;
+            case DAYS -> dueRepaymentPeriodDate = startDate.plusDays(this.repaymentEvery);
+            case WEEKS -> dueRepaymentPeriodDate = startDate.plusWeeks(this.repaymentEvery);
+            case MONTHS -> dueRepaymentPeriodDate = startDate.plusMonths(this.repaymentEvery);
+            case YEARS -> dueRepaymentPeriodDate = startDate.plusYears(this.repaymentEvery);
+            case SEMI_MONTHLY -> dueRepaymentPeriodDate = SemiMonthlyScheduleDates.next(startDate, semiMonthlyDueDays());
+            case INVALID -> {
+            }
+            case WHOLE_TERM -> {
+                // TODO: Implement getPeriodEndDate for WHOLE_TERM
+            }
         }
         return dueRepaymentPeriodDate;
     }
@@ -1054,7 +1096,7 @@ public final class LoanApplicationTerms {
             interestMethod = InterestMethod.FLAT;
         }
         switch (interestMethod) {
-            case FLAT:
+            case FLAT -> {
                 if (this.isEqualAmortization() && this.totalInterestDue != null && this.interestMethod.isDecliningBalance()) {
                     interestForInstallment = flatInterestPerInstallment(mc, this.totalInterestDue);
                 } else {
@@ -1079,9 +1121,8 @@ public final class LoanApplicationTerms {
                         break;
                     }
                 }
-            break;
-            case DECLINING_BALANCE:
-
+            }
+            case DECLINING_BALANCE -> {
                 final Money interestForThisInstallmentBeforeGrace = calculateDecliningInterestDueForInstallmentBeforeApplyingGrace(
                         calculator, mc, outstandingBalance, periodStartDate, periodEndDate);
 
@@ -1098,9 +1139,9 @@ public final class LoanApplicationTerms {
                 } else {
                     interestBroughtForwardDueToGrace = interestBroughtForwardDueToGrace.plus(interestForThisInstallmentBeforeGrace);
                 }
-            break;
-            case INVALID:
-            break;
+            }
+            case INVALID -> {
+            }
         }
 
         return new PrincipalInterest(null, interestForInstallment, interestBroughtForwardDueToGrace);
@@ -1122,22 +1163,32 @@ public final class LoanApplicationTerms {
         Money totalInterestDue = this.principal.zero();
 
         switch (this.interestMethod) {
-            case FLAT:
+            case FLAT -> {
                 final BigDecimal interestRateForLoanTerm = calculateFlatInterestRateForLoanTerm(calculator, mc);
                 totalInterestDue = this.disbursedPrincipal.minus(totalPrincipalAccountedForInterestCalcualtion)
                         .multiplyRetainScale(interestRateForLoanTerm, mc);
-
-            break;
-            case DECLINING_BALANCE:
-            break;
-            case INVALID:
-            break;
+            }
+            case DECLINING_BALANCE -> {
+            }
+            case INVALID -> {
+            }
         }
 
         return totalInterestDue;
     }
 
     private BigDecimal calculateFlatInterestRateForLoanTerm(final PaymentPeriodsInOneYearCalculator calculator, final MathContext mc) {
+
+        // DAILY with ACTUAL days in year: 366 days in a leap year, the term split by calendar year like the cumulative
+        // declining balance schedule. A term without a leap year gives exactly the result of the former formula below.
+        // A rate entered per day is charged as entered (FINERACT-3201), so it keeps the former formula.
+        if (this.interestCalculationPeriodMethod.isDaily() && this.daysInYearType.isActual() && !isAnnualRateFromDailyRate()) {
+            final LocalDate loanStartDate = getFlatInterestLoanTermStartDate();
+            // without both dates the former formula below fails the same way as before
+            if (loanStartDate != null && this.loanEndDate != null) {
+                return leapYearAwareDailyInterestRate(mc, loanStartDate, this.loanEndDate);
+            }
+        }
 
         final BigDecimal divisor = BigDecimal.valueOf(Double.parseDouble("100.0"));
 
@@ -1150,24 +1201,39 @@ public final class LoanApplicationTerms {
                 .multiply(loanTermFrequencyBigDecimal, mc);
     }
 
+    /**
+     * True where the annual rate was made from a daily rate times the days in the year (AprCalculator): a rate entered
+     * per day, or for the whole term with daily repayments. Dividing it by the same 365 charges the daily rate as
+     * entered.
+     */
+    private boolean isAnnualRateFromDailyRate() {
+        return this.interestRatePeriodFrequencyType == PeriodFrequencyType.DAYS
+                || (this.interestRatePeriodFrequencyType == PeriodFrequencyType.WHOLE_TERM
+                        && this.repaymentPeriodFrequencyType == PeriodFrequencyType.DAYS);
+    }
+
+    /** The expected disbursement date, or the interest charged from date if that is later. */
+    private LocalDate getFlatInterestLoanTermStartDate() {
+        LocalDate loanStartDate = getExpectedDisbursementDate();
+        if (DateUtils.isBefore(loanStartDate, getInterestChargedFromLocalDate())) {
+            loanStartDate = getInterestChargedFromLocalDate();
+        }
+        return loanStartDate;
+    }
+
     private BigDecimal calculatePeriodsInLoanTerm() {
 
         BigDecimal periodsInLoanTerm = BigDecimal.valueOf(this.loanTermFrequency);
         switch (this.interestCalculationPeriodMethod) {
-            case DAILY:
+            case DAILY -> {
                 // number of days from 'ideal disbursement' to final date
-
-                LocalDate loanStartDate = getExpectedDisbursementDate();
-                if (DateUtils.isBefore(loanStartDate, getInterestChargedFromLocalDate())) {
-                    loanStartDate = getInterestChargedFromLocalDate();
-                }
-
-                final int periodsInLoanTermInteger = DateUtils.getExactDifferenceInDays(loanStartDate, this.loanEndDate);
+                final int periodsInLoanTermInteger = DateUtils.getExactDifferenceInDays(getFlatInterestLoanTermStartDate(),
+                        this.loanEndDate);
                 periodsInLoanTerm = BigDecimal.valueOf(periodsInLoanTermInteger);
-            break;
-            case INVALID:
-            break;
-            case SAME_AS_REPAYMENT_PERIOD:
+            }
+            case INVALID -> {
+            }
+            case SAME_AS_REPAYMENT_PERIOD -> {
                 if (this.allowPartialPeriodInterestCalculation) {
                     LocalDate startDate = getExpectedDisbursementDate();
                     if (getInterestChargedFromDate() != null) {
@@ -1175,37 +1241,49 @@ public final class LoanApplicationTerms {
                     }
                     periodsInLoanTerm = calculatePeriodsBetweenDates(startDate, this.loanEndDate);
                 }
-            break;
+            }
         }
 
         return periodsInLoanTerm;
     }
 
+    /** The two due days of a SEMI_MONTHLY loan; fails when either of them is missing. */
+    public SemiMonthlyDueDays semiMonthlyDueDays() {
+        return SemiMonthlyScheduleDates.requireDueDays(this.firstRepaymentDayOfMonth, this.secondRepaymentDayOfMonth);
+    }
+
     public BigDecimal calculatePeriodsBetweenDates(final LocalDate startDate, final LocalDate endDate) {
         BigDecimal numberOfPeriods = BigDecimal.ZERO;
         switch (this.repaymentPeriodFrequencyType) {
-            case DAYS:
+            case DAYS -> {
                 int numOfDays = DateUtils.getExactDifferenceInDays(startDate, endDate);
                 numberOfPeriods = BigDecimal.valueOf((double) numOfDays);
-            break;
-            case WEEKS:
+            }
+            case WEEKS -> {
                 int numberOfWeeks = DateUtils.getExactDifference(startDate, endDate, ChronoUnit.WEEKS);
                 int daysLeftAfterWeeks = DateUtils.getExactDifferenceInDays(startDate.plusWeeks(numberOfWeeks), endDate);
                 numberOfPeriods = numberOfPeriods.add(BigDecimal.valueOf(numberOfWeeks))
                         .add(BigDecimal.valueOf((double) daysLeftAfterWeeks / 7));
-            break;
-            case MONTHS:
-                int numberOfMonths = DateUtils.getExactDifference(startDate, endDate, ChronoUnit.MONTHS);
+            }
+            case SEMI_MONTHLY -> numberOfPeriods = SemiMonthlyScheduleDates.periodsBetween(startDate, endDate, semiMonthlyDueDays(),
+                    MoneyHelper.getMathContext());
+            case MONTHS -> {
+                // a 1st after a month too short for the anchor day is that month's date when rolling forward, so it
+                // counts
+                // whole months from the end of that month - whether a due date was rolled there or the period starts
+                // there
+                final LocalDate monthsCountedFromDate = this.loanCalendar == null ? unrollChainedDueDate(this, startDate) : startDate;
+                int numberOfMonths = DateUtils.getExactDifference(monthsCountedFromDate, endDate, ChronoUnit.MONTHS);
                 LocalDate startDateAfterConsideringMonths = null;
                 LocalDate endDateAfterConsideringMonths = null;
                 int diffDays = 0;
                 if (this.loanCalendar == null) {
-                    startDateAfterConsideringMonths = startDate.plusMonths(numberOfMonths);
-                    startDateAfterConsideringMonths = (LocalDate) CalendarUtils.adjustDate(startDateAfterConsideringMonths, getSeedDate(),
-                            this.repaymentPeriodFrequencyType);
-                    endDateAfterConsideringMonths = startDate.plusMonths(numberOfMonths + 1);
-                    endDateAfterConsideringMonths = (LocalDate) CalendarUtils.adjustDate(endDateAfterConsideringMonths, getSeedDate(),
-                            this.repaymentPeriodFrequencyType);
+                    startDateAfterConsideringMonths = monthsCountedFromDate.plusMonths(numberOfMonths);
+                    startDateAfterConsideringMonths = (LocalDate) MonthlyDueDateResolver.adjustDate(startDateAfterConsideringMonths,
+                            getSeedDate(), this.repaymentPeriodFrequencyType, this.monthEndDueDateStrategy);
+                    endDateAfterConsideringMonths = monthsCountedFromDate.plusMonths(numberOfMonths + 1);
+                    endDateAfterConsideringMonths = (LocalDate) MonthlyDueDateResolver.adjustDate(endDateAfterConsideringMonths,
+                            getSeedDate(), this.repaymentPeriodFrequencyType, this.monthEndDueDateStrategy);
                 } else {
                     LocalDate expectedStartDate = startDate;
                     if (!CalendarUtils.isValidRecurringDate(loanCalendar.getRecurrence(),
@@ -1236,8 +1314,8 @@ public final class LoanApplicationTerms {
                         endDateAfterConsideringMonths);
                 numberOfPeriods = numberOfPeriods.add(BigDecimal.valueOf(numberOfMonths))
                         .add(BigDecimal.valueOf((double) daysLeftAfterMonths / daysInPeriodAfterMonths));
-            break;
-            case YEARS:
+            }
+            case YEARS -> {
                 int numberOfYears = DateUtils.getExactDifference(startDate, endDate, ChronoUnit.YEARS);
                 LocalDate startDateAfterConsideringYears = startDate.plusYears(numberOfYears);
                 LocalDate endDateAfterConsideringYears = startDate.plusYears(numberOfYears + 1);
@@ -1246,9 +1324,9 @@ public final class LoanApplicationTerms {
                         endDateAfterConsideringYears);
                 numberOfPeriods = numberOfPeriods.add(BigDecimal.valueOf(numberOfYears))
                         .add(BigDecimal.valueOf((double) daysLeftAfterYears / daysInPeriodAfterYears));
-            break;
-            default:
-            break;
+            }
+            default -> {
+            }
         }
         return numberOfPeriods;
     }
@@ -1292,8 +1370,11 @@ public final class LoanApplicationTerms {
                 principalPerPeriod = principalPerPeriod.zero();
             }
             if (!isPrincipalGraceApplicableForThisPeriod(periodNumber) && currentPeriodFixedPrincipalAmount != null) {
-                this.adjustPrincipalForFlatLoans = this.adjustPrincipalForFlatLoans.plus(principalPerPeriod
-                        .minus(currentPeriodFixedPrincipalAmount).dividedBy(this.actualNumberOfRepayments - periodNumber, mc));
+                final int remainingPeriods = this.actualNumberOfRepayments - periodNumber;
+                if (remainingPeriods > 0) {
+                    this.adjustPrincipalForFlatLoans = this.adjustPrincipalForFlatLoans
+                            .plus(principalPerPeriod.minus(currentPeriodFixedPrincipalAmount).dividedBy(remainingPeriods, mc));
+                }
                 principalPerPeriod = this.principal.zero().plus(currentPeriodFixedPrincipalAmount);
 
             }
@@ -1413,9 +1494,9 @@ public final class LoanApplicationTerms {
             loanTermFrequencyBigDecimal = calculateLoanTermFrequency(periodStartDate, periodEndDate);
         }
         switch (this.interestCalculationPeriodMethod) {
-            case INVALID:
-            break;
-            case DAILY:
+            case INVALID -> {
+            }
+            case DAILY -> {
                 // For daily work out number of days in the period
                 BigDecimal numberOfDaysInPeriod = BigDecimal.valueOf(DateUtils.getDifferenceInDays(periodStartDate, periodEndDate));
 
@@ -1429,6 +1510,15 @@ public final class LoanApplicationTerms {
                         periodicInterestRate = oneDayOfYearInterestRate.multiply(numberOfDaysInPeriod, mc);
                     break;
                     case WEEKS:
+                        periodicInterestRate = oneDayOfYearInterestRate.multiply(numberOfDaysInPeriod, mc);
+                    break;
+                    case SEMI_MONTHLY:
+                        // The two periods of a month are of unequal length, so each one is charged the days it
+                        // actually spans. Over a whole month the days always add up to the length of the month.
+                        // The EMI, however, is derived from a nominal period: half a month, i.e. a 24th of the year.
+                        if (isForPMT) {
+                            numberOfDaysInPeriod = loanTermPeriodsInYearBigDecimal.divide(BigDecimal.valueOf(24), mc);
+                        }
                         periodicInterestRate = oneDayOfYearInterestRate.multiply(numberOfDaysInPeriod, mc);
                     break;
                     case MONTHS:
@@ -1457,14 +1547,69 @@ public final class LoanApplicationTerms {
                     // TODO: Implement getPeriodEndDate for WHOLE_TERM
                     break;
                 }
-            break;
-            case SAME_AS_REPAYMENT_PERIOD:
-                periodicInterestRate = this.annualNominalInterestRate.divide(loanTermPeriodsInYearBigDecimal, mc).divide(divisor, mc)
-                        .multiply(loanTermFrequencyBigDecimal);
-            break;
+                // ACTUAL days in year: 366 in a leap year. The EMI (isForPMT) stays on its nominal 365 day year.
+                if (!isForPMT && daysInYearType.isActual() && isChargedForActualDays(daysInMonthType)) {
+                    periodicInterestRate = leapYearAwareDailyInterestRate(mc, periodStartDate, periodEndDate);
+                }
+            }
+            case SAME_AS_REPAYMENT_PERIOD -> periodicInterestRate = this.annualNominalInterestRate
+                    .divide(loanTermPeriodsInYearBigDecimal, mc).divide(divisor, mc).multiply(loanTermFrequencyBigDecimal);
         }
 
         return periodicInterestRate;
+    }
+
+    /**
+     * False where the DAILY rate is charged for a nominal number of days (30 day months) or not at all (whole term).
+     */
+    private boolean isChargedForActualDays(final DaysInMonthType daysInMonthType) {
+        return switch (this.repaymentPeriodFrequencyType) {
+            case DAYS, WEEKS, SEMI_MONTHLY, YEARS -> true;
+            case MONTHS -> !daysInMonthType.isDaysInMonth_30();
+            default -> false;
+        };
+    }
+
+    /**
+     * Charges the days of every calendar year at 1/365 or 1/366 of the annual rate, the way the progressive engine does
+     * (ProgressiveEMICalculator#calculatePeriodFractions). A day belongs to the year it ends in, so the split is on Dec
+     * 31 only: interestRecognitionOnDisbursementDate (split on Jan 1) is not supported for cumulative loans. The days
+     * are summed per year length and multiplied once, so a period without a 366 day year gives exactly the former
+     * result. A period that does not end after it starts keeps the former formula. Used for a period of a declining
+     * balance loan and for the whole loan term of a flat interest loan.
+     */
+    private BigDecimal leapYearAwareDailyInterestRate(final MathContext mc, final LocalDate periodStartDate,
+            final LocalDate periodEndDate) {
+        if (!periodEndDate.isAfter(periodStartDate)) {
+            return oneDayOfYearInterestRate(365, mc)
+                    .multiply(BigDecimal.valueOf(DateUtils.getDifferenceInDays(periodStartDate, periodEndDate)), mc);
+        }
+        long daysIn365DayYears = 0;
+        long daysIn366DayYears = 0;
+        LocalDate partStartDate = periodStartDate;
+        for (int year = periodStartDate.getYear(); year <= periodEndDate.getYear(); year++) {
+            final LocalDate partEndDate = year == periodEndDate.getYear() ? periodEndDate : LocalDate.of(year, 12, 31);
+            final long days = DateUtils.getDifferenceInDays(partStartDate, partEndDate);
+            if (Year.isLeap(year)) {
+                daysIn366DayYears += days;
+            } else {
+                daysIn365DayYears += days;
+            }
+            partStartDate = partEndDate;
+        }
+        if (daysIn366DayYears == 0) {
+            return oneDayOfYearInterestRate(365, mc).multiply(BigDecimal.valueOf(daysIn365DayYears), mc);
+        }
+        final BigDecimal rateFor366DayYears = oneDayOfYearInterestRate(366, mc).multiply(BigDecimal.valueOf(daysIn366DayYears), mc);
+        if (daysIn365DayYears == 0) {
+            return rateFor366DayYears;
+        }
+        return oneDayOfYearInterestRate(365, mc).multiply(BigDecimal.valueOf(daysIn365DayYears), mc).add(rateFor366DayYears, mc);
+    }
+
+    private BigDecimal oneDayOfYearInterestRate(final int daysInYear, final MathContext mc) {
+        return this.annualNominalInterestRate.divide(BigDecimal.valueOf(daysInYear), mc)
+                .divide(BigDecimal.valueOf(Double.parseDouble("100.0")), mc);
     }
 
     private BigDecimal calculateLoanTermFrequency(final LocalDate periodStartDate, final LocalDate periodEndDate) {
@@ -1473,24 +1618,6 @@ public final class LoanApplicationTerms {
             loanTermFrequencyBigDecimal = calculatePeriodsBetweenDates(periodStartDate, periodEndDate);
         }
         return loanTermFrequencyBigDecimal;
-    }
-
-    public BigDecimal interestRateFor(final PaymentPeriodsInOneYearCalculator calculator, final MathContext mc,
-            final Money outstandingBalance, final LocalDate fromDate, final LocalDate toDate) {
-
-        long loanTermPeriodsInOneYear = calculator.calculate(PeriodFrequencyType.DAYS).longValue();
-        int repaymentEvery = DateUtils.getExactDifferenceInDays(fromDate, toDate);
-        if (isFallingInRepaymentPeriod(fromDate, toDate)) {
-            loanTermPeriodsInOneYear = calculatePeriodsInOneYear(calculator);
-            repaymentEvery = getPeriodsBetween(fromDate, toDate);
-        }
-
-        final BigDecimal divisor = BigDecimal.valueOf(Double.parseDouble("100.0"));
-        final BigDecimal loanTermPeriodsInYearBigDecimal = BigDecimal.valueOf(loanTermPeriodsInOneYear);
-        final BigDecimal oneDayOfYearInterestRate = this.annualNominalInterestRate.divide(loanTermPeriodsInYearBigDecimal, mc)
-                .divide(divisor, mc);
-        BigDecimal interestRate = oneDayOfYearInterestRate.multiply(BigDecimal.valueOf(repaymentEvery), mc);
-        return outstandingBalance.getAmount().multiply(interestRate, mc);
     }
 
     private long calculatePeriodsInOneYear(final PaymentPeriodsInOneYearCalculator calculator) {
@@ -1506,15 +1633,13 @@ public final class LoanApplicationTerms {
             periodsInOneYear = calculator.calculate(this.repaymentPeriodFrequencyType).longValue();
         }
         switch (this.interestCalculationPeriodMethod) {
-            case DAILY:
-                periodsInOneYear = !this.daysInYearType.getCode().equalsIgnoreCase("DaysInYearType.actual")
-                        ? this.daysInYearType.getValue().longValue()
-                        : calculator.calculate(PeriodFrequencyType.DAYS).longValue();
-            break;
-            case INVALID:
-            break;
-            case SAME_AS_REPAYMENT_PERIOD:
-            break;
+            case DAILY -> periodsInOneYear = !this.daysInYearType.getCode().equalsIgnoreCase("DaysInYearType.actual")
+                    ? this.daysInYearType.getValue().longValue()
+                    : calculator.calculate(PeriodFrequencyType.DAYS).longValue();
+            case INVALID -> {
+            }
+            case SAME_AS_REPAYMENT_PERIOD -> {
+            }
         }
 
         return periodsInOneYear;
@@ -1731,16 +1856,17 @@ public final class LoanApplicationTerms {
         return LoanProductRelatedDetail.createFrom(currency, this.principal.getAmount(), this.interestRatePerPeriod,
                 this.interestRatePeriodFrequencyType, this.annualNominalInterestRate, this.interestMethod,
                 this.interestCalculationPeriodMethod, this.allowPartialPeriodInterestCalculation, this.repaymentEvery,
-                this.repaymentPeriodFrequencyType, this.numberOfRepayments, this.principalGrace, this.recurringMoratoriumOnPrincipalPeriods,
-                this.interestPaymentGrace, this.interestChargingGrace, this.amortizationMethod, this.inArrearsTolerance.getAmount(),
-                this.graceOnArrearsAgeing, this.daysInMonthType.getValue(), this.daysInYearType.getValue(),
-                this.interestRecalculationEnabled, this.isEqualAmortization, this.isDownPaymentEnabled,
+                this.repaymentPeriodFrequencyType, this.firstRepaymentDayOfMonth, this.secondRepaymentDayOfMonth, this.numberOfRepayments,
+                this.principalGrace, this.recurringMoratoriumOnPrincipalPeriods, this.interestPaymentGrace, this.interestChargingGrace,
+                this.amortizationMethod, this.inArrearsTolerance.getAmount(), this.graceOnArrearsAgeing, this.daysInMonthType.getValue(),
+                this.daysInYearType.getValue(), this.interestRecalculationEnabled, this.isEqualAmortization, this.isDownPaymentEnabled,
                 this.disbursedAmountPercentageForDownPayment, this.isAutoRepaymentForDownPaymentEnabled, this.loanScheduleType,
                 this.loanScheduleProcessingType, this.fixedLength, this.enableAccrualActivityPosting, this.supportedInterestRefundTypes,
-                this.chargeOffBehaviour, this.interestRecognitionOnDisbursementDate, this.daysInYearCustomStrategy,
-                this.enableIncomeCapitalization, this.capitalizedIncomeCalculationType, this.capitalizedIncomeStrategy,
-                this.capitalizedIncomeType, this.installmentAmountInMultiplesOf, this.enableBuyDownFee, this.buyDownFeeCalculationType,
-                this.buyDownFeeStrategy, this.buyDownFeeIncomeType, this.merchantBuyDownFee);
+                this.supportedFeeRefundTypes, this.chargeOffBehaviour, this.interestRecognitionOnDisbursementDate,
+                this.daysInYearCustomStrategy, this.enableIncomeCapitalization, this.capitalizedIncomeCalculationType,
+                this.capitalizedIncomeStrategy, this.capitalizedIncomeType, this.installmentAmountInMultiplesOf, this.enableBuyDownFee,
+                this.buyDownFeeCalculationType, this.buyDownFeeStrategy, this.buyDownFeeIncomeType, this.merchantBuyDownFee,
+                this.monthEndDueDateStrategy);
     }
 
     public ILoanConfigurationDetails toLoanConfigurationDetails() {
@@ -1749,10 +1875,12 @@ public final class LoanApplicationTerms {
         return new LoanConfigurationDetails(currency, interestRatePerPeriod, annualNominalInterestRate, interestChargingGrace,
                 interestPaymentGrace, principalGrace, recurringMoratoriumOnPrincipalPeriods, interestMethod,
                 interestCalculationPeriodMethod, daysInYearType, daysInMonthType, amortizationMethod, repaymentPeriodFrequencyType,
-                repaymentEvery, numberOfRepayments,
+                repaymentEvery, firstRepaymentDayOfMonth, secondRepaymentDayOfMonth, numberOfRepayments,
                 isInterestChargedFromDateSameAsDisbursalDateEnabled != null && isInterestChargedFromDateSameAsDisbursalDateEnabled,
                 daysInYearCustomStrategy, allowPartialPeriodInterestCalculation, interestRecalculationEnabled, recalculationFrequencyType,
-                preClosureInterestCalculationStrategy, allowFullTermForTranche, loanScheduleProcessingType);
+                preClosureInterestCalculationStrategy, allowFullTermForTranche, loanScheduleProcessingType,
+                // a meeting calendar decides the due dates, so the strategy must not shape the interest periods either
+                this.loanCalendar == null ? monthEndDueDateStrategy : null);
     }
 
     public LocalDate getRepaymentStartFromDate() {
@@ -1802,56 +1930,6 @@ public final class LoanApplicationTerms {
 
     public boolean isInterestBearingAndInterestRecalculationEnabled() {
         return isInterestBearing() && isInterestRecalculationEnabled();
-    }
-
-    private boolean isFallingInRepaymentPeriod(LocalDate fromDate, LocalDate toDate) {
-        boolean isSameAsRepaymentPeriod = false;
-        if (this.interestCalculationPeriodMethod.getValue().equals(InterestCalculationPeriodMethod.SAME_AS_REPAYMENT_PERIOD.getValue())) {
-            switch (this.repaymentPeriodFrequencyType) {
-                case WEEKS:
-                    int days = DateUtils.getExactDifferenceInDays(fromDate, toDate);
-                    isSameAsRepaymentPeriod = (days % 7) == 0;
-                break;
-                case MONTHS:
-                    boolean isFromDateOnEndDate = fromDate.getDayOfMonth() > fromDate.plusDays(1).getDayOfMonth();
-                    boolean isToDateOnEndDate = toDate.getDayOfMonth() > toDate.plusDays(1).getDayOfMonth();
-
-                    if (isFromDateOnEndDate && isToDateOnEndDate) {
-                        isSameAsRepaymentPeriod = true;
-                    } else {
-
-                        int months = getPeriodsBetween(fromDate, toDate);
-                        fromDate = fromDate.plusMonths(months);
-                        isSameAsRepaymentPeriod = DateUtils.isEqual(fromDate, toDate);
-                    }
-
-                break;
-                default:
-                break;
-            }
-        }
-        return isSameAsRepaymentPeriod;
-    }
-
-    private Integer getPeriodsBetween(LocalDate fromDate, LocalDate toDate) {
-        Integer numberOfPeriods = 0;
-        switch (this.repaymentPeriodFrequencyType) {
-            case DAYS:
-                numberOfPeriods = DateUtils.getExactDifferenceInDays(fromDate, toDate);
-            break;
-            case WEEKS:
-                numberOfPeriods = DateUtils.getExactDifference(fromDate, toDate, ChronoUnit.WEEKS);
-            break;
-            case MONTHS:
-                numberOfPeriods = DateUtils.getExactDifference(fromDate, toDate, ChronoUnit.MONTHS);
-            break;
-            case YEARS:
-                numberOfPeriods = DateUtils.getExactDifference(fromDate, toDate, ChronoUnit.YEARS);
-            break;
-            default:
-            break;
-        }
-        return numberOfPeriods;
     }
 
     public void updateNumberOfRepayments(final Integer numberOfRepayments) {
@@ -1909,6 +1987,41 @@ public final class LoanApplicationTerms {
 
     public LoanTermVariationsDataWrapper getLoanTermVariations() {
         return this.variationsDataWrapper;
+    }
+
+    /**
+     * The date a chain of monthly due dates continues from, given the due date it last reached: a date the strategy
+     * rolled forward is turned back into the month it stands for, see
+     * {@link MonthlyDueDateResolver#unroll(LocalDate, LocalDate, PeriodFrequencyType, MonthEndDueDateStrategy)}.
+     * <p>
+     * A 1st alone cannot tell whether it was rolled, so the chain decides: it starts on the seed date and restarts on
+     * every due date the user moved. Once it restarts on a day the clamp leaves alone, it stays on that day, never
+     * clamps and never rolls - its 1sts are the user's dates and are continued from as they are.
+     * </p>
+     * <p>
+     * Static and built on the getters only, so it also works on terms that are mocked.
+     * </p>
+     */
+    public static LocalDate unrollChainedDueDate(final LoanApplicationTerms loanApplicationTerms, final LocalDate dueDate) {
+        if (dueDate == null || dueDate.getDayOfMonth() != 1
+                || !MonthEndDueDateStrategy.rollsForward(loanApplicationTerms.getMonthEndDueDateStrategy())
+                || !restartsKeepAnchorDayUpTo(loanApplicationTerms.getLoanTermVariations(), dueDate)) {
+            return dueDate;
+        }
+        return MonthlyDueDateResolver.unroll(dueDate, loanApplicationTerms.getSeedDate(),
+                loanApplicationTerms.getRepaymentPeriodFrequencyType(), loanApplicationTerms.getMonthEndDueDateStrategy());
+    }
+
+    private static boolean restartsKeepAnchorDayUpTo(final LoanTermVariationsDataWrapper variations, final LocalDate dueDate) {
+        if (variations == null) {
+            return true;
+        }
+        return variations.getDueDateVariation().stream() //
+                .map(LoanTermVariationsData::getDateValue) //
+                .filter(movedTo -> movedTo != null && !movedTo.isAfter(dueDate)) //
+                .max(LocalDate::compareTo) //
+                .map(MonthlyDueDateResolver::keepsAnchorDayAfter) //
+                .orElse(true);
     }
 
     public Integer fetchNumberOfRepaymentsAfterExceptions() {
@@ -2075,23 +2188,28 @@ public final class LoanApplicationTerms {
             return maxDateForFixedLength;
         }
         switch (repaymentPeriodFrequencyType) {
-            case DAYS:
-                maxDateForFixedLength = startDate.plusDays(fixedLength + variationDays);
-            break;
-            case WEEKS:
-                maxDateForFixedLength = startDate.plusWeeks(fixedLength + variationDays);
-            break;
-            case MONTHS:
-                maxDateForFixedLength = startDate.plusMonths(fixedLength + variationDays);
-            break;
-            case YEARS:
-                maxDateForFixedLength = startDate.plusYears(fixedLength + variationDays);
-            break;
-            case INVALID:
-            break;
-            case WHOLE_TERM:
-            // TODO: Implement getPeriodEndDate for WHOLE_TERM
-            break;
+            case DAYS -> maxDateForFixedLength = startDate.plusDays(fixedLength + variationDays);
+            case WEEKS -> maxDateForFixedLength = startDate.plusWeeks(fixedLength + variationDays);
+            case MONTHS ->
+                // a meeting calendar decides the due dates of the loan, so the maturity date must not follow the
+                // strategy
+                maxDateForFixedLength = MonthlyDueDateResolver.plusMonths(startDate, fixedLength + variationDays,
+                        this.loanCalendar == null ? this.monthEndDueDateStrategy : null);
+            case YEARS -> maxDateForFixedLength = startDate.plusYears(fixedLength + variationDays);
+            case SEMI_MONTHLY -> {
+                // The periods are of unequal length, so the fixed length is walked one due date at a time instead
+                // of being added as a single offset.
+                LocalDate semiMonthlyDate = startDate;
+                for (int period = 0; period < fixedLength; period++) {
+                    semiMonthlyDate = SemiMonthlyScheduleDates.next(semiMonthlyDate, semiMonthlyDueDays());
+                }
+                maxDateForFixedLength = semiMonthlyDate.plusDays(variationDays);
+            }
+            case INVALID -> {
+            }
+            case WHOLE_TERM -> {
+                // TODO: Implement getPeriodEndDate for WHOLE_TERM
+            }
         }
         return maxDateForFixedLength;
     }

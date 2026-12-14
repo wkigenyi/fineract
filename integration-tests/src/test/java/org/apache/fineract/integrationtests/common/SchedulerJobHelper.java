@@ -27,18 +27,17 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.fineract.client.feign.services.SchedulerJobApi.RetrieveHistoryQueryParams;
-import org.apache.fineract.client.models.CommandProcessingResult;
-import org.apache.fineract.client.models.ExecuteJobRequest;
 import org.apache.fineract.client.models.GetJobsJobIDJobRunHistoryResponse;
 import org.apache.fineract.client.models.GetJobsResponse;
 import org.apache.fineract.client.models.GetSchedulerResponse;
 import org.apache.fineract.client.models.JobDetailHistoryDataSwagger;
-import org.apache.fineract.client.models.PutJobsJobIDRequest;
+import org.apache.fineract.client.models.JobExecuteRequest;
+import org.apache.fineract.client.models.JobUpdateRequest;
+import org.apache.fineract.client.models.JobUpdateResponse;
 import org.hamcrest.MatcherAssert;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,26 +93,25 @@ public final class SchedulerJobHelper {
         executeVoid(() -> FineractFeignClientHelper.getFineractFeignClient().scheduler().handleCommandsScheduler(command));
     }
 
-    public static Map<String, Object> updateSchedulerJob(int jobId, final boolean active) {
+    public static JobUpdateResponse updateSchedulerJob(int jobId, final boolean active) {
         LOG.info("------------------------ UPDATING SCHEDULER JOB -------------------------");
-        CommandProcessingResult response = ok(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob()
-                .updateJobDetail((long) jobId, new PutJobsJobIDRequest().active(active)));
-        return response.getChanges();
+        return ok(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().updateJobDetail((long) jobId,
+                new JobUpdateRequest().active(active)));
     }
 
-    public static void updateSchedulerJob(long jobId, PutJobsJobIDRequest request) {
-        ok(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().updateJobDetail(jobId, request));
+    public static JobUpdateResponse updateSchedulerJob(long jobId, JobUpdateRequest request) {
+        return ok(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().updateJobDetail(jobId, request));
     }
 
     public static void runSchedulerJob(int jobId) {
         executeVoid(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().executeJob((long) jobId, "executeJob",
-                new ExecuteJobRequest()));
+                new JobExecuteRequest()));
     }
 
     public static void runSchedulerJobByShortName(String shortName) {
         LOG.info("------------------------ RUN SCHEDULER JOB -------------------------");
         executeVoid(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().executeJobByShortName(shortName, "executeJob",
-                new ExecuteJobRequest()));
+                new JobExecuteRequest()));
     }
 
     public static int getSchedulerJobIdByName(String jobName) {
@@ -144,7 +142,13 @@ public final class SchedulerJobHelper {
      */
     public static void executeAndAwaitJob(String jobName) {
         int jobId = getSchedulerJobIdByName(jobName);
-        executeAndAwaitJob(jobId, jobId, SchedulerJobHelper::runSchedulerJob);
+        JobDetailHistoryDataSwagger finalRunHistory = executeAndAwaitJob(jobId, jobId, SchedulerJobHelper::runSchedulerJob);
+        assertJobSucceeded(jobId, finalRunHistory);
+    }
+
+    public static JobDetailHistoryDataSwagger executeAndAwaitJobWithResult(String jobName) {
+        int jobId = getSchedulerJobIdByName(jobName);
+        return executeAndAwaitJob(jobId, jobId, SchedulerJobHelper::runSchedulerJob);
     }
 
     /**
@@ -157,10 +161,17 @@ public final class SchedulerJobHelper {
      */
     public static void executeAndAwaitJobByShortName(String shortName) {
         Long jobId = getSchedulerJobIdByShortName(shortName);
-        executeAndAwaitJob(jobId, shortName, SchedulerJobHelper::runSchedulerJobByShortName);
+        JobDetailHistoryDataSwagger finalRunHistory = executeAndAwaitJob(jobId, shortName, SchedulerJobHelper::runSchedulerJobByShortName);
+        assertJobSucceeded(jobId, finalRunHistory);
     }
 
-    private static <T> void executeAndAwaitJob(long jobId, T jobParam, Consumer<T> runSchedulerJob) {
+    private static void assertJobSucceeded(long jobId, JobDetailHistoryDataSwagger finalRunHistory) {
+        if (!"success".equals(finalRunHistory.getStatus())) {
+            fail("Job status is not success for jobId=" + jobId + ": " + finalRunHistory);
+        }
+    }
+
+    private static <T> JobDetailHistoryDataSwagger executeAndAwaitJob(long jobId, T jobParam, Consumer<T> runSchedulerJob) {
         // Stop the Scheduler while we manually trigger execution of job, to
         // avoid side effects and simplify debugging when readings logs
         updateSchedulerStatus(false);
@@ -169,10 +180,10 @@ public final class SchedulerJobHelper {
         // Executing Scheduler Job
         runSchedulerJob.accept(jobParam);
 
-        awaitJob(jobId, previousRunHistoryId);
+        return awaitJob(jobId, previousRunHistoryId);
     }
 
-    private static void awaitJob(long jobId, Long previousRunHistoryId) {
+    private static JobDetailHistoryDataSwagger awaitJob(long jobId, Long previousRunHistoryId) {
         final Duration timeout = Duration.ofMinutes(2);
         final Duration pause = Duration.ofSeconds(1);
         // Await a new completed run-history entry for this job. The history id is
@@ -194,13 +205,7 @@ public final class SchedulerJobHelper {
 
         // Verify triggerType
         MatcherAssert.assertThat(finalRunHistory.getTriggerType(), is("application"));
-
-        // Verify status & propagate jobRunErrorMessage and/or jobRunErrorLog
-        // (if any)
-        String status = finalRunHistory.getStatus();
-        if (!"success".equals(status)) {
-            fail("Job status is not success for jobId=" + jobId + ": " + finalRunHistory);
-        }
+        return finalRunHistory;
     }
 
     private static Long getRunHistoryId(JobDetailHistoryDataSwagger runHistory) {

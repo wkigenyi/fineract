@@ -31,8 +31,10 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -45,6 +47,7 @@ import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
+import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.dataqueries.data.EntityTables;
 import org.apache.fineract.infrastructure.dataqueries.data.StatusEnum;
@@ -84,11 +87,14 @@ import org.apache.fineract.portfolio.loanaccount.domain.LoanRepository;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanRepositoryWrapper;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.apache.fineract.portfolio.loanaccount.exception.LoanApplicationNotInSubmittedAndPendingApprovalStateCannotBeDeleted;
+import org.apache.fineract.portfolio.loanaccount.exception.LoanNotFoundException;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanApplicationTerms;
+import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.SemiMonthlyScheduleDates;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.service.LoanScheduleAssembler;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanApplicationTransitionValidator;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanApplicationValidator;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanDownPaymentTransactionValidator;
+import org.apache.fineract.portfolio.loanaccount.service.LoanDownPaymentFeeEventNotifier.FeeState;
 import org.apache.fineract.portfolio.loanproduct.LoanProductConstants;
 import org.apache.fineract.portfolio.loanproduct.domain.RecalculationFrequencyType;
 import org.apache.fineract.portfolio.loanproduct.service.LoanEnumerations;
@@ -130,6 +136,7 @@ public class LoanApplicationWritePlatformServiceJpaRepositoryImpl implements Loa
     private final LoanDownPaymentTransactionValidator loanDownPaymentTransactionValidator;
     private final LoanScheduleService loanScheduleService;
     private final LoanOriginatorLinkingService loanOriginatorLinkingService;
+    private final LoanDownPaymentFeeEventNotifier loanDownPaymentFeeEventNotifier;
 
     @Transactional
     @Override
@@ -176,6 +183,7 @@ public class LoanApplicationWritePlatformServiceJpaRepositoryImpl implements Loa
             }
             // Trigger business event
             businessEventNotifierService.notifyPostBusinessEvent(new LoanCreatedBusinessEvent(loan));
+            loanDownPaymentFeeEventNotifier.notifyFeeChanges(loan, Map.of());
             // Building response
             return new CommandProcessingResultBuilder() //
                     .withCommandId(command.commandId()) //
@@ -258,8 +266,19 @@ public class LoanApplicationWritePlatformServiceJpaRepositoryImpl implements Loa
             }
         }
 
-        final Calendar calendar = Calendar.createRepeatingCalendar(title, calendarStartDate, CalendarType.COLLECTION.getValue(),
-                calendarFrequencyType, frequency, updatedRepeatsOnDay, recalculationFrequencyNthDay);
+        final Calendar calendar;
+        if (recalculationFrequencyType == SAME_AS_REPAYMENT_PERIOD
+                && loan.getLoanProductRelatedDetail().getRepaymentPeriodFrequencyType().isSemiMonthly()) {
+            // Calendar frequencies have no semi-monthly value; without this the stored rule would be FREQ=INVALID,
+            // which fails every later read of the calendar.
+            calendar = Calendar.createRepeatingCalendar(title, calendarStartDate, CalendarType.COLLECTION.getValue(),
+                    SemiMonthlyScheduleDates.toRecurrence(
+                            SemiMonthlyScheduleDates.requireDueDays(loan.getLoanProductRelatedDetail().getFirstRepaymentDayOfMonth(),
+                                    loan.getLoanProductRelatedDetail().getSecondRepaymentDayOfMonth())));
+        } else {
+            calendar = Calendar.createRepeatingCalendar(title, calendarStartDate, CalendarType.COLLECTION.getValue(), calendarFrequencyType,
+                    frequency, updatedRepeatsOnDay, recalculationFrequencyNthDay);
+        }
         final CalendarInstance calendarInstance = CalendarInstance.from(calendar, loan.loanInterestRecalculationDetails().getId(),
                 calendarEntityType.getValue());
         this.calendarInstanceRepository.save(calendarInstance);
@@ -271,6 +290,7 @@ public class LoanApplicationWritePlatformServiceJpaRepositoryImpl implements Loa
 
         try {
             Loan loan = retrieveLoanBy(loanId);
+            final Map<Long, FeeState> downPaymentFeesBefore = loanDownPaymentFeeEventNotifier.captureFees(loan);
             // Validations (prior assembling)
             this.loanApplicationValidator.validateForModify(command, loan);
             // Assembling loan
@@ -300,6 +320,7 @@ public class LoanApplicationWritePlatformServiceJpaRepositoryImpl implements Loa
             }
 
             businessEventNotifierService.notifyPostBusinessEvent(new LoanApplicationModifiedBusinessEvent(loan));
+            loanDownPaymentFeeEventNotifier.notifyFeeChanges(loan, downPaymentFeesBefore);
 
             return new CommandProcessingResultBuilder() //
                     .withEntityId(loanId) //
@@ -460,14 +481,16 @@ public class LoanApplicationWritePlatformServiceJpaRepositoryImpl implements Loa
      * Guaranteed to throw an exception no matter what the data integrity issue is.
      */
     private void handleDataIntegrityIssues(final JsonCommand command, final Throwable realCause, final Exception dve) {
-        if (realCause.getMessage().contains("loan_account_no_UNIQUE")
-                || (realCause.getCause() != null && realCause.getCause().getMessage().contains("loan_account_no_UNIQUE"))) {
+        if (realCause.getMessage().contains("loan_account_no_UNIQUE") || realCause.getMessage().contains("m_loan_account_no_key")
+                || (realCause.getCause() != null && (realCause.getCause().getMessage().contains("loan_account_no_UNIQUE")
+                        || realCause.getCause().getMessage().contains("m_loan_account_no_key")))) {
             final String accountNo = command.stringValueOfParameterNamed("accountNo");
             throw new PlatformDataIntegrityException("error.msg.loan.duplicate.accountNo",
                     "Loan with accountNo `" + accountNo + "` already exists", "accountNo", accountNo);
-        } else if (realCause.getMessage().contains("loan_externalid_UNIQUE")
-                || (realCause.getCause() != null && realCause.getCause().getMessage().contains("loan_externalid_UNIQUE"))
-                || realCause.getMessage().toLowerCase().contains("external_id_unique")) {
+        } else if (realCause.getMessage().contains("loan_externalid_UNIQUE") || realCause.getMessage().contains("m_loan_external_id_key")
+                || (realCause.getCause() != null && (realCause.getCause().getMessage().contains("loan_externalid_UNIQUE")
+                        || realCause.getCause().getMessage().contains("m_loan_external_id_key")))
+                || realCause.getMessage().toLowerCase(Locale.ROOT).contains("external_id_unique")) {
             final String externalId = command.stringValueOfParameterNamed("externalId");
             throw new PlatformDataIntegrityException("error.msg.loan.duplicate.externalId",
                     "Loan with externalId `" + externalId + "` already exists", "externalId", externalId);
@@ -525,39 +548,54 @@ public class LoanApplicationWritePlatformServiceJpaRepositoryImpl implements Loa
         GroupLoanIndividualMonitoringAccount parentLoan = glimRepository.findById(loanId).orElseThrow();
         JsonArray approvalFormData = command.arrayOfParameterNamed("approvalFormData");
 
+        final List<Loan> glimChildLoans = this.loanRepository.findByGlimId(loanId);
+        final Set<Long> glimChildLoanIds = new HashSet<>();
+        for (Loan glimChildLoan : glimChildLoans) {
+            glimChildLoanIds.add(glimChildLoan.getId());
+        }
+
         JsonObject jsonObject = null;
         JsonCommand childCommand = null;
         Long[] childLoanId = new Long[approvalFormData.size()];
         BigDecimal parentPrincipalAmount = command.bigDecimalValueOfParameterNamed("glimPrincipal");
 
+        // every child loan in the request must belong to this GLIM account and may be approved only once
+        final Set<Long> requestedChildLoanIds = new HashSet<>();
         for (int i = 0; i < approvalFormData.size(); i++) {
 
             jsonObject = approvalFormData.get(i).getAsJsonObject();
 
             childLoanId[i] = jsonObject.get("loanId").getAsLong();
+            if (!glimChildLoanIds.contains(childLoanId[i])) {
+                throw new LoanNotFoundException(childLoanId[i]);
+            }
+            if (!requestedChildLoanIds.add(childLoanId[i])) {
+                throw new GeneralPlatformDomainRuleException("error.msg.glim.approval.duplicate.child.loan",
+                        "Loan with identifier " + childLoanId[i] + " is listed more than once in the approval request", childLoanId[i]);
+            }
         }
 
         CommandProcessingResult result = null;
-        int count = 0;
         int j = 0;
         for (JsonElement approvals : approvalFormData) {
 
             childCommand = JsonCommand.fromExistingCommand(command, approvals);
 
             result = approveApplication(childLoanId[j++], childCommand);
+        }
 
-            if (result.getLoanId() != null) {
-                count++;
-                // if all the child loans are approved, mark the parent loan as
-                // approved
-                if (count == parentLoan.getChildAccountsCount()) {
-                    parentLoan.setPrincipalAmount(parentPrincipalAmount);
-                    parentLoan.setLoanStatus(LoanStatus.APPROVED.getValue());
-                    glimRepository.save(parentLoan);
-                }
-
+        // mark the parent loan as approved only when all the child loans are approved
+        boolean allChildLoansApproved = !glimChildLoans.isEmpty();
+        for (Loan glimChildLoan : glimChildLoans) {
+            if (!glimChildLoan.isApproved()) {
+                allChildLoansApproved = false;
+                break;
             }
-
+        }
+        if (allChildLoansApproved) {
+            parentLoan.setPrincipalAmount(parentPrincipalAmount);
+            parentLoan.setLoanStatus(LoanStatus.APPROVED.getValue());
+            glimRepository.save(parentLoan);
         }
 
         return result;

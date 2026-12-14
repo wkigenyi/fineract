@@ -19,91 +19,34 @@
 package org.apache.fineract.portfolio.loanaccount.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
-import com.google.gson.JsonObject;
-import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import org.apache.fineract.commands.service.CommandProcessingService;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
-import org.apache.fineract.infrastructure.core.domain.ExternalId;
-import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
-import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
-import org.apache.fineract.infrastructure.event.business.service.BusinessEventNotifierService;
-import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
-import org.apache.fineract.organisation.monetary.data.CurrencyData;
-import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
-import org.apache.fineract.organisation.monetary.domain.Money;
-import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.organisation.office.domain.Office;
-import org.apache.fineract.portfolio.account.data.PortfolioAccountData;
-import org.apache.fineract.portfolio.account.service.AccountAssociationsReadPlatformService;
-import org.apache.fineract.portfolio.account.service.AccountTransfersWritePlatformService;
-import org.apache.fineract.portfolio.charge.domain.ChargePaymentMode;
-import org.apache.fineract.portfolio.client.domain.Client;
-import org.apache.fineract.portfolio.loanaccount.api.LoanApiConstants;
-import org.apache.fineract.portfolio.loanaccount.data.ScheduleGeneratorDTO;
+import org.apache.fineract.organisation.staff.domain.Staff;
+import org.apache.fineract.portfolio.calendar.domain.Calendar;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanAccountDomainService;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanBuilder;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanCharge;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanEvent;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanLifecycleStateMachine;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanRepaymentScheduleInstallment;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanRepaymentScheduleInstallmentRepository;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanRepository;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanRepositoryWrapper;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanSummary;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransaction;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionRepository;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanTransactionValidator;
-import org.apache.fineract.portfolio.loanorigination.exception.LoanOriginatorNotActiveException;
-import org.apache.fineract.portfolio.loanorigination.exception.LoanOriginatorNotFoundException;
-import org.apache.fineract.portfolio.loanproduct.domain.LoanProduct;
-import org.apache.fineract.portfolio.loanproduct.domain.LoanProductRelatedDetail;
-import org.apache.fineract.portfolio.loanproduct.exception.LinkedAccountRequiredException;
 import org.apache.fineract.portfolio.paymentdetail.service.PaymentDetailWritePlatformService;
-import org.apache.fineract.useradministration.domain.AppUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.mockito.junit.jupiter.MockitoSettings;
-import org.mockito.quality.Strictness;
-import org.springframework.context.ApplicationContext;
 
 @ExtendWith(MockitoExtension.class)
 public class LoanWritePlatformServiceJpaRepositoryImplTest {
@@ -112,705 +55,254 @@ public class LoanWritePlatformServiceJpaRepositoryImplTest {
     private LoanAssembler loanAssembler;
 
     @Mock
-    private LoanRepository loanRepository;
-
-    @Mock
-    private LoanTransactionRepository loanTransactionRepository;
-
-    @Mock
-    private ApplicationContext applicationContext;
-
-    @Mock
-    private CommandProcessingService commandProcessingService;
-
-    @Mock
-    private ExternalIdFactory externalIdFactory;
-
-    @Mock
-    private PlatformSecurityContext context;
-
-    @Mock
     private LoanTransactionValidator loanTransactionValidator;
-
-    @Mock
-    private BusinessEventNotifierService businessEventNotifierService;
-
-    @Mock
-    private ReprocessLoanTransactionsService reprocessLoanTransactionsService;
-
-    @Mock
-    private LoanRepaymentScheduleInstallmentRepository loanRepaymentScheduleInstallmentRepository;
-
-    @Mock
-    private LoanRepositoryWrapper loanRepositoryWrapper;
-
-    @Mock
-    private LoanJournalEntryPoster journalEntryPoster;
-
-    @Mock
-    private LoanAccrualTransactionBusinessEventService loanAccrualTransactionBusinessEventService;
-
-    @Mock
-    private LoanBalanceService loanBalanceService;
-
-    @Mock
-    private AccountTransfersWritePlatformService accountTransfersWritePlatformService;
-
-    @Mock
-    private AccountAssociationsReadPlatformService accountAssociationsReadPlatformService;
-
-    @Mock
-    private LoanDisbursementService loanDisbursementService;
 
     @Mock
     private ConfigurationDomainService configurationDomainService;
 
     @Mock
-    private LoanUtilService loanUtilService;
-
-    @Mock
     private LoanAccountDomainService loanAccountDomainService;
-
-    @Mock
-    private LoanAccrualsProcessingService loanAccrualsProcessingService;
 
     @Mock
     private PaymentDetailWritePlatformService paymentDetailWritePlatformService;
 
     @Mock
-    private LoanLifecycleStateMachine loanLifecycleStateMachine;
+    private LoanClosureWritePlatformService loanClosureWritePlatformService;
 
     @Mock
-    private LoanScheduleService loanScheduleService;
+    private LoanTransferWritePlatformService loanTransferWritePlatformService;
 
     @Mock
-    private LoanOriginatorLinkingService loanOriginatorLinkingService;
+    private LoanScheduleMaintenanceWritePlatformService loanScheduleMaintenanceWritePlatformService;
 
     @InjectMocks
     private LoanWritePlatformServiceJpaRepositoryImpl loanWritePlatformService;
 
-    private Loan loan;
-    private AppUser appUser;
+    @Mock
     private JsonCommand command;
     private static final Long LOAN_ID = 1L;
 
     @BeforeEach
     public void setUp() {
-        appUser = mock(AppUser.class);
-
         ThreadLocalContextUtil
                 .setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, DateUtils.parseLocalDate("2025-05-20"))));
-
-        when(context.getAuthenticatedUserIfPresent()).thenReturn(appUser);
-    }
-
-    private void setupMoneyHelper() {
-        // Set up a test tenant context
-        FineractPlatformTenant tenant = new FineractPlatformTenant(1L, "test", "Test Tenant", "Asia/Kolkata", null);
-        ThreadLocalContextUtil.setTenant(tenant);
-
-        // Initialize MoneyHelper with tenant configuration (HALF_EVEN = 6)
-        MoneyHelper.initializeTenantRoundingMode("test", 6);
     }
 
     @Test
-    public void chargeOff_withInactiveLoan_expectException() {
-        LoanProductRelatedDetail loanProductDetail = mock(LoanProductRelatedDetail.class);
+    public void writeOff_shouldDelegateToLoanClosureWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanClosureWritePlatformService.writeOff(LOAN_ID, command)).thenReturn(expectedResult);
 
-        LoanProduct loanProduct = mock(LoanProduct.class);
-        when(loanProduct.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
-        loan = new LoanBuilder(loanProduct).withId(LOAN_ID).build();
+        CommandProcessingResult actualResult = loanWritePlatformService.writeOff(LOAN_ID, command);
 
-        when(loanAssembler.assembleFrom(anyLong())).thenReturn(loan);
-
-        command = mock(JsonCommand.class);
-
-        GeneralPlatformDomainRuleException exception = assertThrows(GeneralPlatformDomainRuleException.class,
-                () -> loanWritePlatformService.chargeOff(command));
-
-        assertEquals("Loan: 1 Charge-off is not allowed. Loan Account is not Active", exception.getMessage());
+        assertEquals(expectedResult, actualResult);
+        verify(loanClosureWritePlatformService).writeOff(LOAN_ID, command);
     }
 
     @Test
-    public void chargeOff_withChargedOffLoan_expectException() {
-        LoanProductRelatedDetail loanProductDetail = mock(LoanProductRelatedDetail.class);
+    public void closeLoan_shouldDelegateToLoanClosureWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanClosureWritePlatformService.closeLoan(LOAN_ID, command)).thenReturn(expectedResult);
 
-        LoanProduct loanProduct = mock(LoanProduct.class);
-        when(loanProduct.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
-        loan = new LoanBuilder(loanProduct).withId(LOAN_ID).withLoanStatus(LoanStatus.ACTIVE).withChargedOff(true).build();
+        CommandProcessingResult actualResult = loanWritePlatformService.closeLoan(LOAN_ID, command);
 
-        when(loanAssembler.assembleFrom(anyLong())).thenReturn(loan);
-
-        command = mock(JsonCommand.class);
-
-        GeneralPlatformDomainRuleException exception = assertThrows(GeneralPlatformDomainRuleException.class,
-                () -> loanWritePlatformService.chargeOff(command));
-
-        assertEquals("Loan: 1 is already charged-off", exception.getMessage());
+        assertEquals(expectedResult, actualResult);
+        verify(loanClosureWritePlatformService).closeLoan(LOAN_ID, command);
     }
 
     @Test
-    public void chargeOff_transactionBeforeLast_expectException() {
-        setupMoneyHelper();
-        LoanProductRelatedDetail loanProductDetail = mock(LoanProductRelatedDetail.class);
+    public void closeAsRescheduled_shouldDelegateToLoanClosureWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanClosureWritePlatformService.closeAsRescheduled(LOAN_ID, command)).thenReturn(expectedResult);
 
-        LoanProduct loanProduct = mock(LoanProduct.class);
-        when(loanProduct.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
+        CommandProcessingResult actualResult = loanWritePlatformService.closeAsRescheduled(LOAN_ID, command);
 
-        LoanTransaction t1 = LoanTransaction.repayment(null, Money.of(CurrencyData.blank(), BigDecimal.valueOf(100)), null,
-                DateUtils.parseLocalDate("2025-05-15"), null);
-
-        loan = new LoanBuilder(loanProduct).withId(LOAN_ID).withLoanStatus(LoanStatus.ACTIVE).withLoanTransactions(List.of(t1)).build();
-
-        when(loanAssembler.assembleFrom(anyLong())).thenReturn(loan);
-
-        command = mock(JsonCommand.class);
-        when(command.localDateValueOfParameterNamed("transactionDate")).thenReturn(DateUtils.parseLocalDate("2025-05-14"));
-
-        GeneralPlatformDomainRuleException exception = assertThrows(GeneralPlatformDomainRuleException.class,
-                () -> loanWritePlatformService.chargeOff(command));
-
-        assertEquals("Loan: 1 charge-off cannot be executed. User transaction was found after the charge-off transaction date!",
-                exception.getMessage());
+        assertEquals(expectedResult, actualResult);
+        verify(loanClosureWritePlatformService).closeAsRescheduled(LOAN_ID, command);
     }
 
     @Test
-    public void chargeOff_cannotBeInFuture_expectException() {
-        setupMoneyHelper();
-        LoanProductRelatedDetail loanProductDetail = mock(LoanProductRelatedDetail.class);
+    public void undoWriteOff_shouldDelegateToLoanClosureWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanClosureWritePlatformService.undoWriteOff(LOAN_ID)).thenReturn(expectedResult);
 
-        LoanProduct loanProduct = mock(LoanProduct.class);
-        when(loanProduct.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
+        CommandProcessingResult actualResult = loanWritePlatformService.undoWriteOff(LOAN_ID);
 
-        LoanTransaction t1 = LoanTransaction.repayment(null, Money.of(CurrencyData.blank(), BigDecimal.valueOf(100)), null,
-                DateUtils.parseLocalDate("2025-05-13"), null);
-
-        loan = new LoanBuilder(loanProduct).withId(LOAN_ID).withLoanStatus(LoanStatus.ACTIVE).withLoanTransactions(List.of(t1)).build();
-
-        when(loanAssembler.assembleFrom(anyLong())).thenReturn(loan);
-
-        command = mock(JsonCommand.class);
-        when(command.localDateValueOfParameterNamed("transactionDate")).thenReturn(DateUtils.parseLocalDate("2025-05-24"));
-
-        GeneralPlatformDomainRuleException exception = assertThrows(GeneralPlatformDomainRuleException.class,
-                () -> loanWritePlatformService.chargeOff(command));
-
-        assertEquals("The transaction date cannot be in the future.", exception.getMessage());
+        assertEquals(expectedResult, actualResult);
+        verify(loanClosureWritePlatformService).undoWriteOff(LOAN_ID);
     }
 
     @Test
-    public void chargeOff_forReversedTransaction_shouldRun() {
-        LoanProductRelatedDetail loanProductDetail = mock(LoanProductRelatedDetail.class);
-        when(loanProductDetail.getAnnualNominalInterestRate()).thenReturn(BigDecimal.valueOf(10));
+    public void forecloseLoan_shouldDelegateToLoanClosureWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanClosureWritePlatformService.forecloseLoan(LOAN_ID, command)).thenReturn(expectedResult);
 
-        LoanProduct loanProduct = mock(LoanProduct.class);
-        when(loanProduct.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
+        CommandProcessingResult actualResult = loanWritePlatformService.forecloseLoan(LOAN_ID, command);
 
-        LoanCharge charge = mock(LoanCharge.class);
-        when(charge.getSubmittedOnDate()).thenReturn(DateUtils.parseLocalDate("2025-05-10"));
-
-        Client client = mock(Client.class);
-        when(client.getId()).thenReturn(1L);
-
-        LoanSummary summary = LoanSummary.create(BigDecimal.TEN);
-        summary.zeroFields();
-        loan = new LoanBuilder(loanProduct).withId(LOAN_ID).withLoanStatus(LoanStatus.ACTIVE).withCharges(Set.of(charge))
-                .withSummary(summary).withClient(client).build();
-
-        LoanTransaction t1 = LoanTransaction.chargeOff(loan, DateUtils.parseLocalDate("2025-05-13"), ExternalId.empty());
-        t1.reverse();
-        LoanTransaction t2 = LoanTransaction.chargeOff(loan, DateUtils.parseLocalDate("2025-05-10"), ExternalId.empty());
-
-        loan.addLoanTransaction(t1);
-        loan.addLoanTransaction(t2);
-
-        when(loanAssembler.assembleFrom(anyLong())).thenReturn(loan);
-
-        command = mock(JsonCommand.class);
-        when(command.localDateValueOfParameterNamed("transactionDate")).thenReturn(DateUtils.parseLocalDate("2025-05-12"));
-
-        CommandProcessingResult result = loanWritePlatformService.chargeOff(command);
-
-        assertEquals(1L, result.getClientId());
+        assertEquals(expectedResult, actualResult);
+        verify(loanClosureWritePlatformService).forecloseLoan(LOAN_ID, command);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_withAccountTransferDisbursementCharge_shouldRefreshLoanSummary() {
-        setupMoneyHelper();
+    public void markLoanAsFraud_shouldDelegateToLoanClosureWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanClosureWritePlatformService.markLoanAsFraud(LOAN_ID, command)).thenReturn(expectedResult);
 
-        final LocalDate disbursementDate = DateUtils.parseLocalDate("2025-05-20");
-        final MonetaryCurrency currency = new MonetaryCurrency("KES", 2, null);
+        CommandProcessingResult actualResult = loanWritePlatformService.markLoanAsFraud(LOAN_ID, command);
 
-        // Setup loan product
-        LoanProductRelatedDetail loanProductDetail = mock(LoanProductRelatedDetail.class);
-        LoanProduct loanProduct = mock(LoanProduct.class);
-        when(loanProduct.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
-        when(loanProduct.isMultiDisburseLoan()).thenReturn(false);
-        when(loanProduct.isDisallowExpectedDisbursements()).thenReturn(false);
-        when(loanProduct.getId()).thenReturn(1L);
-        when(loanProduct.isIncludeInBorrowerCycle()).thenReturn(false);
-
-        // Setup disbursement charge with ACCOUNT_TRANSFER payment mode.
-        // Charges with this mode are collected from the linked savings account via transferFunds().
-        // After that loop, the LoanSummary must be refreshed — that's the bug fix under test.
-        LoanCharge disbursementCharge = mock(LoanCharge.class);
-        when(disbursementCharge.isDueAtDisbursement()).thenReturn(true);
-        when(disbursementCharge.getChargePaymentMode()).thenReturn(ChargePaymentMode.ACCOUNT_TRANSFER);
-        when(disbursementCharge.isChargePending()).thenReturn(true);
-        when(disbursementCharge.amountOutstanding()).thenReturn(BigDecimal.valueOf(500));
-        when(disbursementCharge.getId()).thenReturn(100L);
-        when(disbursementCharge.isActive()).thenReturn(true);
-
-        // Setup repayment schedule installment
-        LoanRepaymentScheduleInstallment installment = mock(LoanRepaymentScheduleInstallment.class);
-        when(installment.getDueDate()).thenReturn(disbursementDate.plusMonths(1));
-
-        // Setup summary
-        LoanSummary summary = mock(LoanSummary.class);
-        when(summary.getTotalInterestCharged()).thenReturn(BigDecimal.ZERO);
-
-        // Setup loan as mock for full control over method return values
-        loan = mock(Loan.class);
-        when(loan.getId()).thenReturn(LOAN_ID);
-        when(loan.loanProduct()).thenReturn(loanProduct);
-        when(loan.getLoanProduct()).thenReturn(loanProduct);
-        when(loan.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
-        when(loan.getLoanRepaymentScheduleDetail()).thenReturn(loanProductDetail);
-        when(loan.getActiveCharges()).thenReturn(Set.of(disbursementCharge));
-        when(loan.getRepaymentScheduleInstallments()).thenReturn(List.of(installment));
-        when(loan.fetchRepaymentScheduleInstallment(1)).thenReturn(installment);
-        when(loan.isGroupLoan()).thenReturn(false);
-        when(loan.getClientId()).thenReturn(1L);
-        when(loan.getStatus()).thenReturn(LoanStatus.APPROVED);
-        when(loan.getLoanStatus()).thenReturn(LoanStatus.ACTIVE);
-        when(loan.isMultiDisburmentLoan()).thenReturn(false);
-        when(loan.isTopup()).thenReturn(false);
-        when(loan.getPrincipal()).thenReturn(Money.of(currency, BigDecimal.valueOf(20000)));
-        when(loan.getCurrency()).thenReturn(currency);
-        when(loan.getSummary()).thenReturn(summary);
-        when(loan.getNextPossibleRepaymentDateForRescheduling()).thenReturn(disbursementDate.plusMonths(1));
-        when(loan.deriveSumTotalOfChargesDueAtDisbursement()).thenReturn(BigDecimal.valueOf(500));
-        when(loan.shouldCreateStandingInstructionAtDisbursement()).thenReturn(false);
-        when(loan.getIsFloatingInterestRate()).thenReturn(false);
-        when(loan.getExternalId()).thenReturn(ExternalId.empty());
-
-        // Setup command
-        command = mock(JsonCommand.class);
-        when(command.localDateValueOfParameterNamed("actualDisbursementDate")).thenReturn(disbursementDate);
-        when(command.extractLocale()).thenReturn(Locale.ENGLISH);
-        when(command.dateFormat()).thenReturn("dd MMMM yyyy");
-
-        // Setup service mocks
-        when(loanAssembler.assembleFrom(LOAN_ID)).thenReturn(loan);
-        when(loanLifecycleStateMachine.dryTransition(any(), any())).thenReturn(LoanStatus.ACTIVE);
-        when(loanDisbursementService.adjustDisburseAmount(any(), any(), any())).thenReturn(Money.of(currency, BigDecimal.valueOf(20000)));
-        when(externalIdFactory.createFromCommand(any(), any())).thenReturn(ExternalId.empty());
-
-        PortfolioAccountData linkedAccount = PortfolioAccountData.lookup(2L, "SA001");
-        when(accountAssociationsReadPlatformService.retriveLoanLinkedAssociation(LOAN_ID)).thenReturn(linkedAccount);
-        when(loanRepositoryWrapper.getClientOrJLGLoansDisbursedAfter(any(), anyLong())).thenReturn(List.of());
-        when(loanRepositoryWrapper.saveAndFlush(any(Loan.class))).thenReturn(loan);
-
-        // ACT
-        loanWritePlatformService.disburseLoan(LOAN_ID, command, true, false);
-
-        // ASSERT: The private disburseLoan() calls updateLoanSummaryDerivedFields once.
-        // Our fix adds a second call after the account-transfer charge loop.
-        verify(loanBalanceService, times(2)).updateLoanSummaryDerivedFields(loan);
+        assertEquals(expectedResult, actualResult);
+        verify(loanClosureWritePlatformService).markLoanAsFraud(LOAN_ID, command);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_withAccountTransferDisbursementChargeButNoLinkedAccount_shouldThrowLinkedAccountRequired() {
-        setupMoneyHelper();
+    public void chargeOff_shouldDelegateToLoanClosureWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanClosureWritePlatformService.chargeOff(command)).thenReturn(expectedResult);
 
-        final LocalDate disbursementDate = DateUtils.parseLocalDate("2025-05-20");
-        final MonetaryCurrency currency = new MonetaryCurrency("KES", 2, null);
+        CommandProcessingResult actualResult = loanWritePlatformService.chargeOff(command);
 
-        // Setup loan product
-        LoanProductRelatedDetail loanProductDetail = mock(LoanProductRelatedDetail.class);
-        LoanProduct loanProduct = mock(LoanProduct.class);
-        when(loanProduct.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
-        when(loanProduct.isMultiDisburseLoan()).thenReturn(false);
-        when(loanProduct.isDisallowExpectedDisbursements()).thenReturn(false);
-        when(loanProduct.getId()).thenReturn(1L);
-        when(loanProduct.isIncludeInBorrowerCycle()).thenReturn(false);
-
-        // A disbursement charge payable by ACCOUNT_TRANSFER — requires a linked savings account.
-        LoanCharge disbursementCharge = mock(LoanCharge.class);
-        when(disbursementCharge.isDueAtDisbursement()).thenReturn(true);
-        when(disbursementCharge.getChargePaymentMode()).thenReturn(ChargePaymentMode.ACCOUNT_TRANSFER);
-        when(disbursementCharge.isChargePending()).thenReturn(true);
-        when(disbursementCharge.amountOutstanding()).thenReturn(BigDecimal.valueOf(500));
-        when(disbursementCharge.getId()).thenReturn(100L);
-        when(disbursementCharge.isActive()).thenReturn(true);
-
-        // Setup repayment schedule installment
-        LoanRepaymentScheduleInstallment installment = mock(LoanRepaymentScheduleInstallment.class);
-        when(installment.getDueDate()).thenReturn(disbursementDate.plusMonths(1));
-
-        // Setup summary
-        LoanSummary summary = mock(LoanSummary.class);
-        when(summary.getTotalInterestCharged()).thenReturn(BigDecimal.ZERO);
-
-        // Setup loan as mock for full control over method return values
-        loan = mock(Loan.class);
-        when(loan.getId()).thenReturn(LOAN_ID);
-        when(loan.loanProduct()).thenReturn(loanProduct);
-        when(loan.getLoanProduct()).thenReturn(loanProduct);
-        when(loan.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
-        when(loan.getLoanRepaymentScheduleDetail()).thenReturn(loanProductDetail);
-        when(loan.getActiveCharges()).thenReturn(Set.of(disbursementCharge));
-        when(loan.getRepaymentScheduleInstallments()).thenReturn(List.of(installment));
-        when(loan.fetchRepaymentScheduleInstallment(1)).thenReturn(installment);
-        when(loan.isGroupLoan()).thenReturn(false);
-        when(loan.getClientId()).thenReturn(1L);
-        when(loan.getStatus()).thenReturn(LoanStatus.APPROVED);
-        when(loan.getLoanStatus()).thenReturn(LoanStatus.ACTIVE);
-        when(loan.isMultiDisburmentLoan()).thenReturn(false);
-        when(loan.isTopup()).thenReturn(false);
-        when(loan.getPrincipal()).thenReturn(Money.of(currency, BigDecimal.valueOf(20000)));
-        when(loan.getCurrency()).thenReturn(currency);
-        when(loan.getSummary()).thenReturn(summary);
-        when(loan.getNextPossibleRepaymentDateForRescheduling()).thenReturn(disbursementDate.plusMonths(1));
-        when(loan.deriveSumTotalOfChargesDueAtDisbursement()).thenReturn(BigDecimal.valueOf(500));
-        when(loan.shouldCreateStandingInstructionAtDisbursement()).thenReturn(false);
-        when(loan.getIsFloatingInterestRate()).thenReturn(false);
-        when(loan.getExternalId()).thenReturn(ExternalId.empty());
-
-        // Setup command
-        command = mock(JsonCommand.class);
-        when(command.localDateValueOfParameterNamed("actualDisbursementDate")).thenReturn(disbursementDate);
-        when(command.extractLocale()).thenReturn(Locale.ENGLISH);
-        when(command.dateFormat()).thenReturn("dd MMMM yyyy");
-
-        // Setup service mocks
-        when(loanAssembler.assembleFrom(LOAN_ID)).thenReturn(loan);
-        when(loanLifecycleStateMachine.dryTransition(any(), any())).thenReturn(LoanStatus.ACTIVE);
-        when(loanDisbursementService.adjustDisburseAmount(any(), any(), any())).thenReturn(Money.of(currency, BigDecimal.valueOf(20000)));
-        when(externalIdFactory.createFromCommand(any(), any())).thenReturn(ExternalId.empty());
-
-        // The loan has NO linked savings account — this is the bug scenario that used to NPE.
-        when(accountAssociationsReadPlatformService.retriveLoanLinkedAssociation(LOAN_ID)).thenReturn(null);
-        when(loanRepositoryWrapper.getClientOrJLGLoansDisbursedAfter(any(), anyLong())).thenReturn(List.of());
-        when(loanRepositoryWrapper.saveAndFlush(any(Loan.class))).thenReturn(loan);
-
-        // ACT + ASSERT: a clean domain-rule exception instead of a NullPointerException.
-        assertThrows(LinkedAccountRequiredException.class, () -> loanWritePlatformService.disburseLoan(LOAN_ID, command, true, false));
-
-        // No funds transfer is attempted when the linked account is missing.
-        verify(accountTransfersWritePlatformService, times(0)).transferFunds(any());
+        assertEquals(expectedResult, actualResult);
+        verify(loanClosureWritePlatformService).chargeOff(command);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_withoutAccountTransferDisbursementCharge_shouldNotRefreshLoanSummaryExtraTime() {
-        setupMoneyHelper();
+    public void undoChargeOff_shouldDelegateToLoanClosureWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanClosureWritePlatformService.undoChargeOff(command)).thenReturn(expectedResult);
 
-        final LocalDate disbursementDate = DateUtils.parseLocalDate("2025-05-20");
-        final MonetaryCurrency currency = new MonetaryCurrency("KES", 2, null);
+        CommandProcessingResult actualResult = loanWritePlatformService.undoChargeOff(command);
 
-        // Setup loan product
-        LoanProductRelatedDetail loanProductDetail = mock(LoanProductRelatedDetail.class);
-        LoanProduct loanProduct = mock(LoanProduct.class);
-        when(loanProduct.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
-        when(loanProduct.isMultiDisburseLoan()).thenReturn(false);
-        when(loanProduct.isDisallowExpectedDisbursements()).thenReturn(false);
-        when(loanProduct.getId()).thenReturn(1L);
-        when(loanProduct.isIncludeInBorrowerCycle()).thenReturn(false);
-
-        // A regular (non-ACCOUNT_TRANSFER) disbursement charge — should NOT trigger the extra summary refresh.
-        LoanCharge disbursementCharge = mock(LoanCharge.class);
-        when(disbursementCharge.isDueAtDisbursement()).thenReturn(true);
-        when(disbursementCharge.getChargePaymentMode()).thenReturn(ChargePaymentMode.REGULAR);
-        when(disbursementCharge.isChargePending()).thenReturn(true);
-        when(disbursementCharge.isActive()).thenReturn(true);
-
-        // Setup repayment schedule installment
-        LoanRepaymentScheduleInstallment installment = mock(LoanRepaymentScheduleInstallment.class);
-        when(installment.getDueDate()).thenReturn(disbursementDate.plusMonths(1));
-
-        // Setup summary
-        LoanSummary summary = mock(LoanSummary.class);
-        when(summary.getTotalInterestCharged()).thenReturn(BigDecimal.ZERO);
-
-        // Setup loan
-        loan = mock(Loan.class);
-        when(loan.getId()).thenReturn(LOAN_ID);
-        when(loan.loanProduct()).thenReturn(loanProduct);
-        when(loan.getLoanProduct()).thenReturn(loanProduct);
-        when(loan.getLoanProductRelatedDetail()).thenReturn(loanProductDetail);
-        when(loan.getLoanRepaymentScheduleDetail()).thenReturn(loanProductDetail);
-        when(loan.getActiveCharges()).thenReturn(Set.of(disbursementCharge));
-        when(loan.getRepaymentScheduleInstallments()).thenReturn(List.of(installment));
-        when(loan.fetchRepaymentScheduleInstallment(1)).thenReturn(installment);
-        when(loan.isGroupLoan()).thenReturn(false);
-        when(loan.getClientId()).thenReturn(1L);
-        when(loan.getStatus()).thenReturn(LoanStatus.APPROVED);
-        when(loan.getLoanStatus()).thenReturn(LoanStatus.ACTIVE);
-        when(loan.isMultiDisburmentLoan()).thenReturn(false);
-        when(loan.isTopup()).thenReturn(false);
-        when(loan.getPrincipal()).thenReturn(Money.of(currency, BigDecimal.valueOf(20000)));
-        when(loan.getCurrency()).thenReturn(currency);
-        when(loan.getSummary()).thenReturn(summary);
-        when(loan.getNextPossibleRepaymentDateForRescheduling()).thenReturn(disbursementDate.plusMonths(1));
-        when(loan.deriveSumTotalOfChargesDueAtDisbursement()).thenReturn(BigDecimal.ZERO);
-        when(loan.shouldCreateStandingInstructionAtDisbursement()).thenReturn(false);
-        when(loan.getIsFloatingInterestRate()).thenReturn(false);
-        when(loan.getExternalId()).thenReturn(ExternalId.empty());
-
-        // Setup command
-        command = mock(JsonCommand.class);
-        when(command.localDateValueOfParameterNamed("actualDisbursementDate")).thenReturn(disbursementDate);
-        when(command.extractLocale()).thenReturn(Locale.ENGLISH);
-        when(command.dateFormat()).thenReturn("dd MMMM yyyy");
-
-        // Setup service mocks
-        when(loanAssembler.assembleFrom(LOAN_ID)).thenReturn(loan);
-        when(loanLifecycleStateMachine.dryTransition(any(), any())).thenReturn(LoanStatus.ACTIVE);
-        when(loanDisbursementService.adjustDisburseAmount(any(), any(), any())).thenReturn(Money.of(currency, BigDecimal.valueOf(20000)));
-        when(externalIdFactory.createFromCommand(any(), any())).thenReturn(ExternalId.empty());
-        PortfolioAccountData linkedAccount = PortfolioAccountData.lookup(2L, "SA001");
-        when(accountAssociationsReadPlatformService.retriveLoanLinkedAssociation(LOAN_ID)).thenReturn(linkedAccount);
-        when(loanRepositoryWrapper.getClientOrJLGLoansDisbursedAfter(any(), anyLong())).thenReturn(List.of());
-        when(loanRepositoryWrapper.saveAndFlush(any(Loan.class))).thenReturn(loan);
-
-        // ACT
-        loanWritePlatformService.disburseLoan(LOAN_ID, command, true, false);
-
-        // ASSERT: With no ACCOUNT_TRANSFER disbursement charges, disBuLoanCharges is empty and
-        // the fix block is skipped. updateLoanSummaryDerivedFields is called exactly once
-        // (the standard call inside the private disburseLoan helper).
-        verify(loanBalanceService, times(1)).updateLoanSummaryDerivedFields(loan);
+        assertEquals(expectedResult, actualResult);
+        verify(loanClosureWritePlatformService).undoChargeOff(command);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_withOmittedOriginators_shouldNotProcessOriginators() {
-        final DisbursementFixture fixture = setupHappyPathDisbursement(null, null);
+    public void loanReassignment_shouldDelegateToLoanTransferWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanTransferWritePlatformService.loanReassignment(LOAN_ID, command)).thenReturn(expectedResult);
 
-        final CommandProcessingResult result = loanWritePlatformService.disburseLoan(LOAN_ID, fixture.command, false);
+        CommandProcessingResult actualResult = loanWritePlatformService.loanReassignment(LOAN_ID, command);
 
-        assertEquals(LOAN_ID, result.getLoanId());
-        verify(fixture.command, never()).arrayOfParameterNamed(LoanApiConstants.ORIGINATORS_PARAM);
-        verify(loanOriginatorLinkingService, never()).processOriginatorsForLoanDisbursement(anyLong(), any());
+        assertEquals(expectedResult, actualResult);
+        verify(loanTransferWritePlatformService).loanReassignment(LOAN_ID, command);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_withNullOriginators_shouldNotProcessOriginators() {
-        final DisbursementFixture fixture = setupHappyPathDisbursement(JsonNull.INSTANCE, null);
+    public void bulkLoanReassignment_shouldDelegateToLoanTransferWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanTransferWritePlatformService.bulkLoanReassignment(command)).thenReturn(expectedResult);
 
-        final CommandProcessingResult result = loanWritePlatformService.disburseLoan(LOAN_ID, fixture.command, false);
+        CommandProcessingResult actualResult = loanWritePlatformService.bulkLoanReassignment(command);
 
-        assertEquals(LOAN_ID, result.getLoanId());
-        verify(fixture.command, never()).arrayOfParameterNamed(LoanApiConstants.ORIGINATORS_PARAM);
-        verify(loanOriginatorLinkingService, never()).processOriginatorsForLoanDisbursement(anyLong(), any());
+        assertEquals(expectedResult, actualResult);
+        verify(loanTransferWritePlatformService).bulkLoanReassignment(command);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_withEmptyOriginators_shouldProcessOriginators() {
-        final JsonArray originators = new JsonArray();
-        final DisbursementFixture fixture = setupHappyPathDisbursement(originators, originators);
+    public void removeLoanOfficer_shouldDelegateToLoanTransferWritePlatformService() {
+        CommandProcessingResult expectedResult = mock(CommandProcessingResult.class);
+        when(loanTransferWritePlatformService.removeLoanOfficer(LOAN_ID, command)).thenReturn(expectedResult);
 
-        final CommandProcessingResult result = loanWritePlatformService.disburseLoan(LOAN_ID, fixture.command, false);
+        CommandProcessingResult actualResult = loanWritePlatformService.removeLoanOfficer(LOAN_ID, command);
 
-        assertEquals(LOAN_ID, result.getLoanId());
-        verify(loanOriginatorLinkingService).processOriginatorsForLoanDisbursement(eq(LOAN_ID), eq(originators));
+        assertEquals(expectedResult, actualResult);
+        verify(loanTransferWritePlatformService).removeLoanOfficer(LOAN_ID, command);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_withOriginatorsOnHappyPath_shouldReturnResultAndProcessOriginators() {
-        final JsonArray originators = new JsonArray();
-        final JsonObject originator = new JsonObject();
-        originator.addProperty("externalId", "ORIGINATOR-A");
-        originators.add(originator);
-        final DisbursementFixture fixture = setupHappyPathDisbursement(originators, originators);
+    public void initiateLoanTransfer_shouldDelegateToLoanTransferWritePlatformService() {
+        Loan loan = mock(Loan.class);
+        LoanTransaction expectedResult = mock(LoanTransaction.class);
+        when(loanTransferWritePlatformService.initiateLoanTransfer(loan, LocalDate.of(2025, 5, 20))).thenReturn(expectedResult);
 
-        final CommandProcessingResult result = loanWritePlatformService.disburseLoan(LOAN_ID, fixture.command, false);
+        LoanTransaction actualResult = loanWritePlatformService.initiateLoanTransfer(loan, LocalDate.of(2025, 5, 20));
 
-        verify(loanOriginatorLinkingService).processOriginatorsForLoanDisbursement(eq(LOAN_ID), eq(originators));
-        assertEquals(LOAN_ID, result.getLoanId());
-        assertEquals(2L, result.getClientId());
-        verify(loanTransactionRepository).saveAndFlush(any(LoanTransaction.class));
-        assertEquals(LoanTransactionType.DISBURSEMENT, fixture.loanTransactions.getFirst().getTypeOf());
+        assertEquals(expectedResult, actualResult);
+        verify(loanTransferWritePlatformService).initiateLoanTransfer(loan, LocalDate.of(2025, 5, 20));
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_whenOriginatorProcessingThrowsNotFound_shouldPropagateException() {
-        final JsonArray originators = new JsonArray();
-        final JsonObject originator = new JsonObject();
-        originator.addProperty("id", 999L);
-        originators.add(originator);
-        final DisbursementFixture fixture = setupDisbursementThroughOriginatorProcessing(originators, originators);
-        doThrow(new LoanOriginatorNotFoundException(999L)).when(loanOriginatorLinkingService)
-                .processOriginatorsForLoanDisbursement(eq(LOAN_ID), eq(originators));
+    public void withdrawLoanTransfer_shouldDelegateToLoanTransferWritePlatformService() {
+        Loan loan = mock(Loan.class);
+        LoanTransaction expectedResult = mock(LoanTransaction.class);
+        when(loanTransferWritePlatformService.withdrawLoanTransfer(loan, LocalDate.of(2025, 5, 20))).thenReturn(expectedResult);
 
-        assertThrows(LoanOriginatorNotFoundException.class, () -> loanWritePlatformService.disburseLoan(LOAN_ID, fixture.command, false));
+        LoanTransaction actualResult = loanWritePlatformService.withdrawLoanTransfer(loan, LocalDate.of(2025, 5, 20));
 
-        verify(loanOriginatorLinkingService).processOriginatorsForLoanDisbursement(eq(LOAN_ID), eq(originators));
+        assertEquals(expectedResult, actualResult);
+        verify(loanTransferWritePlatformService).withdrawLoanTransfer(loan, LocalDate.of(2025, 5, 20));
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_whenOriginatorProcessingThrowsNotActive_shouldPropagateException() {
-        final JsonArray originators = new JsonArray();
-        final JsonObject originator = new JsonObject();
-        originator.addProperty("id", 5L);
-        originators.add(originator);
-        final DisbursementFixture fixture = setupDisbursementThroughOriginatorProcessing(originators, originators);
-        doThrow(new LoanOriginatorNotActiveException(5L, "INACTIVE")).when(loanOriginatorLinkingService)
-                .processOriginatorsForLoanDisbursement(eq(LOAN_ID), eq(originators));
+    public void rejectLoanTransfer_shouldDelegateToLoanTransferWritePlatformService() {
+        Loan loan = mock(Loan.class);
 
-        assertThrows(LoanOriginatorNotActiveException.class, () -> loanWritePlatformService.disburseLoan(LOAN_ID, fixture.command, false));
+        loanWritePlatformService.rejectLoanTransfer(loan);
 
-        verify(loanOriginatorLinkingService).processOriginatorsForLoanDisbursement(eq(LOAN_ID), eq(originators));
+        verify(loanTransferWritePlatformService).rejectLoanTransfer(loan);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_withOriginators_shouldLinkOriginatorsBeforeAnyLoanTransactionIsCreated() {
-        final JsonArray originators = new JsonArray();
-        final JsonObject originator = new JsonObject();
-        originator.addProperty("externalId", "ORIGINATOR-A");
-        originators.add(originator);
-        final DisbursementFixture fixture = setupHappyPathDisbursement(originators, originators);
+    public void acceptLoanTransfer_shouldDelegateToLoanTransferWritePlatformService() {
+        Loan loan = mock(Loan.class);
+        Office acceptedInOffice = mock(Office.class);
+        Staff loanOfficer = mock(Staff.class);
+        LoanTransaction expectedResult = mock(LoanTransaction.class);
+        when(loanTransferWritePlatformService.acceptLoanTransfer(loan, LocalDate.of(2025, 5, 20), acceptedInOffice, loanOfficer))
+                .thenReturn(expectedResult);
 
-        loanWritePlatformService.disburseLoan(LOAN_ID, fixture.command, false);
+        LoanTransaction actualResult = loanWritePlatformService.acceptLoanTransfer(loan, LocalDate.of(2025, 5, 20), acceptedInOffice,
+                loanOfficer);
 
-        // Every transaction (and event) created during disbursement must already see the originator link.
-        final InOrder inOrder = inOrder(loanOriginatorLinkingService, loanDisbursementService, loanTransactionRepository,
-                journalEntryPoster);
-        inOrder.verify(loanOriginatorLinkingService).processOriginatorsForLoanDisbursement(eq(LOAN_ID), eq(originators));
-        inOrder.verify(loanDisbursementService).adjustDisburseAmount(any(), any(), any());
-        inOrder.verify(loanTransactionRepository).saveAndFlush(any(LoanTransaction.class));
-        inOrder.verify(journalEntryPoster).postJournalEntriesForLoanTransaction(any(LoanTransaction.class), eq(false), eq(false));
+        assertEquals(expectedResult, actualResult);
+        verify(loanTransferWritePlatformService).acceptLoanTransfer(loan, LocalDate.of(2025, 5, 20), acceptedInOffice, loanOfficer);
     }
 
     @Test
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    public void disburseLoan_whenOriginatorProcessingFails_shouldNotCreateAnyLoanTransaction() {
-        final JsonArray originators = new JsonArray();
-        final JsonObject originator = new JsonObject();
-        originator.addProperty("id", 999L);
-        originators.add(originator);
-        final DisbursementFixture fixture = setupHappyPathDisbursement(originators, originators);
-        doThrow(new LoanOriginatorNotFoundException(999L)).when(loanOriginatorLinkingService)
-                .processOriginatorsForLoanDisbursement(eq(LOAN_ID), eq(originators));
+    public void applyMeetingDateChanges_shouldDelegateToLoanScheduleMaintenanceWritePlatformService() {
+        Calendar calendar = mock(Calendar.class);
 
-        assertThrows(LoanOriginatorNotFoundException.class, () -> loanWritePlatformService.disburseLoan(LOAN_ID, fixture.command, false));
+        loanWritePlatformService.applyMeetingDateChanges(calendar, List.of(), true, LocalDate.of(2025, 5, 20), LocalDate.of(2025, 5, 20));
 
-        verify(loanTransactionRepository, never()).saveAndFlush(any(LoanTransaction.class));
-        verify(journalEntryPoster, never()).postJournalEntriesForLoanTransaction(any(LoanTransaction.class), anyBoolean(), anyBoolean());
+        verify(loanScheduleMaintenanceWritePlatformService).applyMeetingDateChanges(calendar, List.of(), true, LocalDate.of(2025, 5, 20),
+                LocalDate.of(2025, 5, 20));
     }
 
-    private DisbursementFixture setupHappyPathDisbursement(final JsonElement originatorsElement, final JsonArray extractedOriginators) {
-        final DisbursementFixture fixture = setupDisbursementThroughOriginatorProcessing(originatorsElement, extractedOriginators);
-        stubPostOriginatorDisbursementSteps(fixture);
-        return fixture;
+    @Test
+    public void recalculateInterest_shouldDelegateToLoanScheduleMaintenanceWritePlatformService() {
+        Loan loan = mock(Loan.class);
+        Loan expectedResult = mock(Loan.class);
+        when(loanScheduleMaintenanceWritePlatformService.recalculateInterest(loan)).thenReturn(expectedResult);
+
+        Loan actualResult = loanWritePlatformService.recalculateInterest(loan);
+
+        assertEquals(expectedResult, actualResult);
+        verify(loanScheduleMaintenanceWritePlatformService).recalculateInterest(loan);
     }
 
-    private DisbursementFixture setupDisbursementThroughOriginatorProcessing(final JsonElement originatorsElement,
-            final JsonArray extractedOriginators) {
-        setupMoneyHelper();
-        final LocalDate actualDisbursementDate = DateUtils.parseLocalDate("2025-05-20");
-        final MonetaryCurrency currency = new MonetaryCurrency("USD", 2, 0);
-        final Money principal = Money.of(currency, BigDecimal.valueOf(100));
-        final DisbursementFixture fixture = new DisbursementFixture();
-        final ScheduleGeneratorDTO scheduleGeneratorDTO = mock(ScheduleGeneratorDTO.class);
-        final LoanProduct loanProduct = mock(LoanProduct.class);
-        final LoanProductRelatedDetail loanProductRelatedDetail = mock(LoanProductRelatedDetail.class);
-        final LoanRepaymentScheduleInstallment installment = mock(LoanRepaymentScheduleInstallment.class);
-        final Office office = mock(Office.class);
-        final Loan loan = mock(Loan.class);
-        fixture.command = mock(JsonCommand.class);
-        fixture.loan = loan;
+    @Test
+    public void applyMeetingDateChangesWithMeetingDates_shouldDelegateToLoanScheduleMaintenanceWritePlatformService() {
+        Calendar calendar = mock(Calendar.class);
 
-        when(loanAssembler.assembleFrom(LOAN_ID)).thenReturn(loan);
-        when(loan.loanProduct()).thenReturn(loanProduct);
-        when(loan.getLoanProduct()).thenReturn(loanProduct);
-        when(loan.getLoanProductRelatedDetail()).thenReturn(loanProductRelatedDetail);
-        when(loan.getLoanRepaymentScheduleDetail()).thenReturn(loanProductRelatedDetail);
-        when(loanProductRelatedDetail.getLoanScheduleType()).thenReturn(null);
-        when(loanProductRelatedDetail.isEnableDownPayment()).thenReturn(false);
-        when(loanProduct.isDisallowExpectedDisbursements()).thenReturn(false);
-        when(loanProduct.isMultiDisburseLoan()).thenReturn(false);
-        when(loanProduct.isIncludeInBorrowerCycle()).thenReturn(false);
-        when(loanProduct.getId()).thenReturn(1L);
-        when(loan.getCurrency()).thenReturn(currency);
-        when(loan.getStatus()).thenReturn(LoanStatus.APPROVED);
-        when(loan.getLoanStatus()).thenReturn(LoanStatus.ACTIVE);
-        when(loanLifecycleStateMachine.dryTransition(LoanEvent.LOAN_DISBURSED, loan)).thenReturn(LoanStatus.ACTIVE);
-        when(loanUtilService.buildScheduleGeneratorDTO(loan, null)).thenReturn(scheduleGeneratorDTO);
-        when(configurationDomainService.isPaymentTypeApplicableForDisbursementCharge()).thenReturn(false);
-        when(loan.getPrincipal()).thenReturn(principal);
-        when(loanDisbursementService.adjustDisburseAmount(loan, fixture.command, actualDisbursementDate)).thenReturn(principal);
-        when(externalIdFactory.createFromCommand(fixture.command, LoanApiConstants.externalIdParameterName)).thenReturn(ExternalId.empty());
-        when(loan.getTotalOverpaidAsMoney()).thenReturn(Money.zero(currency));
-        when(loan.getOffice()).thenReturn(office);
-        when(loan.getRepaymentScheduleInstallments()).thenReturn(List.of(installment));
-        when(loan.fetchRepaymentScheduleInstallment(1)).thenReturn(installment);
-        when(installment.getDueDate()).thenReturn(actualDisbursementDate.plusMonths(1));
-        when(loan.getSummary()).thenReturn(LoanSummary.create(BigDecimal.ZERO));
-        when(loan.getClientId()).thenReturn(2L);
-        when(loan.isGroupLoan()).thenReturn(false);
-        when(loan.isMultiDisburmentLoan()).thenReturn(false);
-        when(loan.isTopup()).thenReturn(false);
-        when(loan.isInterestBearingAndInterestRecalculationEnabled()).thenReturn(false);
-        when(loan.isAutoRepaymentForDownPaymentEnabled()).thenReturn(false);
-        when(loan.isDisbursementMissed()).thenReturn(false);
-        when(loan.isCumulativeSchedule()).thenReturn(false);
-        when(loan.isProgressiveSchedule()).thenReturn(false);
-        when(loan.shouldCreateStandingInstructionAtDisbursement()).thenReturn(false);
-        when(loan.deriveSumTotalOfChargesDueAtDisbursement()).thenReturn(BigDecimal.ZERO);
-        when(loan.getActiveCharges()).thenReturn(Set.of());
-        when(loan.getTermsCount()).thenReturn(0L);
-        when(loan.getNextPossibleRepaymentDateForRescheduling()).thenReturn(actualDisbursementDate.plusMonths(1));
-        when(loan.getExternalId()).thenReturn(ExternalId.empty());
-        when(loan.getId()).thenReturn(LOAN_ID);
-        when(loanRepositoryWrapper.getClientOrJLGLoansDisbursedAfter(any(), anyLong())).thenReturn(List.of());
-        when(loanRepositoryWrapper.saveAndFlush(loan)).thenReturn(loan);
-        when(fixture.command.commandId()).thenReturn(4L);
-        when(fixture.command.localDateValueOfParameterNamed(anyString()))
-                .thenAnswer(invocation -> "actualDisbursementDate".equals(invocation.getArgument(0)) ? actualDisbursementDate : null);
-        when(fixture.command.bigDecimalValueOfParameterNamed(anyString())).thenReturn(null);
-        when(fixture.command.extractLocale()).thenReturn(Locale.US);
-        when(fixture.command.locale()).thenReturn("en");
-        when(fixture.command.dateFormat()).thenReturn("MM/dd/yyyy");
-        when(fixture.command.stringValueOfParameterNamed(anyString()))
-                .thenAnswer(invocation -> "actualDisbursementDate".equals(invocation.getArgument(0)) ? "05/20/2025" : null);
-        when(fixture.command.parameterExists("postDatedChecks")).thenReturn(false);
-        when(fixture.command.hasNonNullParameter(LoanApiConstants.ORIGINATORS_PARAM))
-                .thenReturn(originatorsElement != null && !originatorsElement.isJsonNull());
-        if (extractedOriginators != null) {
-            when(fixture.command.arrayOfParameterNamed(LoanApiConstants.ORIGINATORS_PARAM)).thenReturn(extractedOriginators);
-        }
-        doAnswer(invocation -> {
-            final LoanTransaction loanTransaction = invocation.getArgument(0);
-            fixture.loanTransactions.add(loanTransaction);
-            return loanTransaction;
-        }).when(loanTransactionRepository).saveAndFlush(any(LoanTransaction.class));
+        loanWritePlatformService.applyMeetingDateChanges(calendar, List.of());
 
-        return fixture;
+        verify(loanScheduleMaintenanceWritePlatformService).applyMeetingDateChanges(calendar, List.of());
     }
 
-    private void stubPostOriginatorDisbursementSteps(final DisbursementFixture fixture) {
-        final Loan loan = fixture.loan;
-        when(loan.getLoanTransactions()).thenReturn(fixture.loanTransactions);
-        when(loanRepositoryWrapper.saveAndFlush(loan)).thenReturn(loan);
-        when(loan.getId()).thenReturn(LOAN_ID);
-        when(loan.getOfficeId()).thenReturn(3L);
-        when(loan.getGroupId()).thenReturn(null);
+    @Test
+    public void recalculateInterestByLoanId_shouldDelegateToLoanScheduleMaintenanceWritePlatformService() {
+
+        loanWritePlatformService.recalculateInterest(LOAN_ID);
+
+        verify(loanScheduleMaintenanceWritePlatformService).recalculateInterest(LOAN_ID);
     }
 
-    private static final class DisbursementFixture {
+    @Test
+    public void updateOriginalSchedule_shouldDelegateToLoanScheduleMaintenanceWritePlatformService() {
+        Loan loan = mock(Loan.class);
 
-        private JsonCommand command;
-        private Loan loan;
-        private final List<LoanTransaction> loanTransactions = new ArrayList<>();
+        loanWritePlatformService.updateOriginalSchedule(loan);
+
+        verify(loanScheduleMaintenanceWritePlatformService).updateOriginalSchedule(loan);
     }
 }

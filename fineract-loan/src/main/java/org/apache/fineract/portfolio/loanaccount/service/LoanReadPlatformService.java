@@ -80,7 +80,7 @@ public interface LoanReadPlatformService {
 
     LoanAccountData retrieveTemplateWithCompleteGroupAndProductDetails(Long groupId, Long productId);
 
-    LoanAccountData retrieveLoanProductDetailsTemplate(Long productId, Long clientId, Long groupId);
+    LoanAccountData retrieveLoanProductDetailsTemplate(Long productId, Long clientId, Long groupId, Long officeId);
 
     Collection<CalendarData> retrieveCalendars(Long groupId);
 
@@ -162,6 +162,8 @@ public interface LoanReadPlatformService {
     boolean existsByLoanId(Long loanId);
 
     LoanTransactionData retrieveManualInterestRefundTemplate(Long loanId, Long targetTransactionId);
+
+    LoanTransactionData retrieveManualFeeRefundTemplate(Long loanId, Long targetTransactionId);
 
     Long getResolvedLoanId(ExternalId loanExternalId);
 

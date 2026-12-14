@@ -20,6 +20,7 @@ package org.apache.fineract.infrastructure.entityaccess.service;
 
 import jakarta.persistence.PersistenceException;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
@@ -39,6 +40,7 @@ import org.apache.fineract.infrastructure.entityaccess.exception.FineractEntityT
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Service;
@@ -66,6 +68,7 @@ public class FineractEntityAccessWriteServiceImpl implements FineractEntityAcces
 
     @Override
     @Transactional
+    @CacheEvict(value = FineractEntityAccessReadServiceImpl.OFFICE_ENTITY_ACCESS_CACHE_NAME, allEntries = true)
     public CommandProcessingResult createEntityToEntityMapping(Long relId, JsonCommand command) {
         try {
             this.fromApiJsonDeserializer.validateForCreate(command.json());
@@ -102,6 +105,7 @@ public class FineractEntityAccessWriteServiceImpl implements FineractEntityAcces
 
     @Override
     @Transactional
+    @CacheEvict(value = FineractEntityAccessReadServiceImpl.OFFICE_ENTITY_ACCESS_CACHE_NAME, allEntries = true)
     public CommandProcessingResult updateEntityToEntityMapping(Long mapId, JsonCommand command) {
         try {
             this.fromApiJsonDeserializer.validateForUpdate(command.json());
@@ -114,7 +118,7 @@ public class FineractEntityAccessWriteServiceImpl implements FineractEntityAcces
             final Long toId = command.longValueOfParameterNamed(FineractEntityApiResourceConstants.toEntityType);
             fromApiJsonDeserializer.checkForEntity(relId, fromId, toId);
 
-            final Map<String, Object> changes = mapForUpdate.updateMap(command);
+            final Map<String, Object> changes = applyChanges(mapForUpdate, command);
 
             if (!changes.isEmpty()) {
                 this.fineractEntityToEntityMappingRepository.saveAndFlush(mapForUpdate);
@@ -135,6 +139,7 @@ public class FineractEntityAccessWriteServiceImpl implements FineractEntityAcces
 
     @Transactional
     @Override
+    @CacheEvict(value = FineractEntityAccessReadServiceImpl.OFFICE_ENTITY_ACCESS_CACHE_NAME, allEntries = true)
     public CommandProcessingResult deleteEntityToEntityMapping(Long mapId) {
         // TODO Auto-generated method stub
 
@@ -146,6 +151,39 @@ public class FineractEntityAccessWriteServiceImpl implements FineractEntityAcces
                 .withEntityId(deleteMap.getId()) //
                 .build();
 
+    }
+
+    private static Map<String, Object> applyChanges(final FineractEntityToEntityMapping mapping, final JsonCommand command) {
+        final Map<String, Object> actualChanges = new LinkedHashMap<>(9);
+
+        if (command.isChangeInLongParameterNamed(FineractEntityApiResourceConstants.fromEnityType, mapping.getFromId())) {
+            final Long newValue = command.longValueOfParameterNamed(FineractEntityApiResourceConstants.fromEnityType);
+            actualChanges.put(FineractEntityApiResourceConstants.fromEnityType, newValue);
+            mapping.updateFromId(newValue);
+        }
+
+        if (command.isChangeInLongParameterNamed(FineractEntityApiResourceConstants.toEntityType, mapping.getToId())) {
+            final Long newValue = command.longValueOfParameterNamed(FineractEntityApiResourceConstants.toEntityType);
+            actualChanges.put(FineractEntityApiResourceConstants.toEntityType, newValue);
+            mapping.updateToId(newValue);
+        }
+
+        LocalDate startDate = mapping.getStartDate();
+        if (command.isChangeInDateParameterNamed(FineractEntityApiResourceConstants.startDate, startDate)) {
+            final String valueAsInput = command.stringValueOfParameterNamed(FineractEntityApiResourceConstants.startDate);
+            actualChanges.put(FineractEntityApiResourceConstants.startDate, valueAsInput);
+            startDate = command.localDateValueOfParameterNamed(FineractEntityApiResourceConstants.startDate);
+        }
+
+        LocalDate endDate = mapping.getEndDate();
+        if (command.isChangeInDateParameterNamed(FineractEntityApiResourceConstants.endDate, endDate)) {
+            final String valueAsInput = command.stringValueOfParameterNamed(FineractEntityApiResourceConstants.endDate);
+            actualChanges.put(FineractEntityApiResourceConstants.endDate, valueAsInput);
+            endDate = command.localDateValueOfParameterNamed(FineractEntityApiResourceConstants.endDate);
+        }
+        mapping.updatePeriod(startDate, endDate);
+
+        return actualChanges;
     }
 
     private void handleDataIntegrityIssues(final JsonCommand command, final Throwable realCause, final Exception dve) {

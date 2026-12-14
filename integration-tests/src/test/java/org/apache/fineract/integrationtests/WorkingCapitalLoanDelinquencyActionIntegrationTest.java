@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
@@ -41,12 +40,13 @@ import org.apache.fineract.client.models.PostWorkingCapitalLoansDelinquencyActio
 import org.apache.fineract.client.models.WorkingCapitalLoanDelinquencyActionData;
 import org.apache.fineract.client.models.WorkingCapitalLoanDelinquencyRangeScheduleData;
 import org.apache.fineract.infrastructure.event.external.data.ExternalEventResponse;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignExternalEventHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
-import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
-import org.apache.fineract.integrationtests.common.products.DelinquencyRangesHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyActionHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyRangeScheduleHelper;
@@ -62,10 +62,13 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
     private static final String OVERLAP_ERROR_MESSAGE = "Delinquency pause period cannot overlap with another pause period";
     private static final String WC_DELINQUENCY_PAUSE_EVENT = "WorkingCapitalLoanDelinquencyPauseBusinessEvent";
 
+    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private final WorkingCapitalLoanHelper applicationHelper = new WorkingCapitalLoanHelper();
     private final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
     private final FeignExternalEventHelper externalEventHelper = new FeignExternalEventHelper(
             FineractFeignClientHelper.getFineractFeignClient());
+
+    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
 
     /**
      * Happy path: activate loan -> initial range period generated -> POST pause -> periods shifted by pause duration ->
@@ -79,7 +82,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // verify initial period was generated
@@ -127,7 +130,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
             final Long clientId = createClient();
             final Long loanId = submitAndApproveLoan(clientId, productId);
 
-            final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+            final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
             WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
             externalEventHelper.deleteAllExternalEvents();
@@ -158,11 +161,11 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
         // 20 days ago with 15-day frequency: period 1 [d0-d14], period 2 [d15-d29], period 2 toDate is still in future
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(20);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(20);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // Generate next period(s) using the internal endpoint (simulates COB)
-        WorkingCapitalLoanDelinquencyActionHelper.generateNextDelinquencyPeriod(loanId, LocalDate.now(ZoneId.systemDefault()));
+        WorkingCapitalLoanDelinquencyActionHelper.generateNextDelinquencyPeriod(loanId, Utils.getLocalDateOfTenant());
 
         final List<WorkingCapitalLoanDelinquencyRangeScheduleData> periods = getRangeSchedule(loanId);
         assertNotNull(periods);
@@ -208,7 +211,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // Create first pause
@@ -239,8 +242,8 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
         // when - try to create a pause on an approved (not active) loan
-        final LocalDate pauseStart = LocalDate.now(ZoneId.systemDefault());
-        final LocalDate pauseEnd = LocalDate.now(ZoneId.systemDefault()).plusDays(10);
+        final LocalDate pauseStart = Utils.getLocalDateOfTenant();
+        final LocalDate pauseEnd = Utils.getLocalDateOfTenant().plusDays(10);
 
         // then - should fail with 400
         CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class,
@@ -260,7 +263,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // when - send pause without endDate
@@ -285,7 +288,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // when - send unsupported action type
@@ -308,7 +311,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // when - startDate is after endDate
@@ -331,7 +334,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         final LocalDate pause1Start = disbursementDate;
@@ -360,7 +363,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // when - pause starts exactly on disbursement date
@@ -447,7 +450,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoan(clientId, productId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // when
@@ -471,7 +474,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         final String externalId = Utils.randomStringGenerator("WCL_EXT_", 12);
         final Long loanId = submitAndApproveLoanWithExternalId(clientId, productId, externalId);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault()).minusDays(5);
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant().minusDays(5);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
 
         // when - create pause via external ID
@@ -507,7 +510,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
         // POST with non-existent external ID
         CallFailedRuntimeException postException = assertThrows(CallFailedRuntimeException.class,
                 () -> WorkingCapitalLoanDelinquencyActionHelper.createDelinquencyActionByExternalId(nonExistentExternalId, "pause",
-                        LocalDate.now(ZoneId.systemDefault()), LocalDate.now(ZoneId.systemDefault()).plusDays(5)));
+                        Utils.getLocalDateOfTenant(), Utils.getLocalDateOfTenant().plusDays(5)));
         assertEquals(404, postException.getStatus());
 
         // GET with non-existent external ID
@@ -827,7 +830,7 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
     }
 
     private Long createWorkingCapitalLoanDelinquencyBucket(final int frequencyDays) {
-        final PostDelinquencyRangeResponse range1 = DelinquencyRangesHelper.createRange(new DelinquencyRangeRequest()
+        final PostDelinquencyRangeResponse range1 = delinquencyHelper.createRange(new DelinquencyRangeRequest()
                 .classification(Utils.randomStringGenerator("DLQ_R_", 10)).minimumAgeDays(1).maximumAgeDays(30).locale("en"));
         assertNotNull(range1);
 
@@ -844,13 +847,13 @@ public class WorkingCapitalLoanDelinquencyActionIntegrationTest {
 
     private Long createProduct(final Long delinquencyBucketId) {
         final String uniqueName = "WCL Product " + Utils.randomStringGenerator("", 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                 .withShortName(uniqueShortName).withDelinquencyBucketId(delinquencyBucketId).build()).getResourceId();
     }
 
     private Long createClient() {
-        return ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+        return clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
     }
 
     private Long submitAndApproveLoan(final Long clientId, final Long productId) {

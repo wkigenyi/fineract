@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,10 +34,12 @@ import org.apache.fineract.client.models.GetBalance;
 import org.apache.fineract.client.models.GetWorkingCapitalLoansLoanIdResponse;
 import org.apache.fineract.client.models.PostWorkingCapitalLoansLoanIdRequest;
 import org.apache.fineract.client.models.PostWorkingCapitalLoansRequest;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignExternalEventHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
-import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
+import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDisbursementTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanHelper;
@@ -53,6 +54,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
     private static final PostWorkingCapitalLoansLoanIdRequest CLEANUP_EMPTY_COMMAND_REQUEST = WorkingCapitalLoanApplicationTestBuilder
             .buildUndoApproveRequest();
 
+    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private final WorkingCapitalLoanHelper loanHelper = new WorkingCapitalLoanHelper();
     private final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
     private final FeignExternalEventHelper externalEventHelper = new FeignExternalEventHelper(
@@ -99,7 +101,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
 
     @Test
     public void testCreditBalanceRefundUpdatesBalanceAndTransaction() {
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant();
         final Long loanId = createOverpaidLoan(BigDecimal.valueOf(200), disbursementDate);
         final GetBalance balanceBeforeRefund = loanHelper.retrieveById(loanId).getBalance();
         final LocalDate refundDate = disbursementDate.plusDays(2);
@@ -126,7 +128,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
 
     @Test
     public void testCreditBalanceRefundCanCloseLoanWhenRefundedFully() {
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant();
         final Long loanId = createOverpaidLoan(BigDecimal.valueOf(100), disbursementDate);
         final GetBalance balanceBeforeRefund = loanHelper.retrieveById(loanId).getBalance();
         final LocalDate refundDate = disbursementDate.plusDays(2);
@@ -151,7 +153,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
 
     @Test
     public void testCreditBalanceRefundWhenLoanNotOverpaidFails() {
-        final LocalDate approvedOnDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate approvedOnDate = Utils.getLocalDateOfTenant();
         final Long loanId = createApprovedAndDisbursedLoan(createProduct(), BigDecimal.valueOf(5000), BigDecimal.valueOf(5000),
                 approvedOnDate);
         final CallFailedRuntimeException ex = loanHelper.runCreditBalanceRefundByLoanIdExpectingFailure(loanId,
@@ -162,7 +164,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
 
     @Test
     public void testCreditBalanceRefundAmountExceedingOverpaymentFails() {
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant();
         final Long loanId = createOverpaidLoan(BigDecimal.valueOf(100), disbursementDate);
         final CallFailedRuntimeException ex = loanHelper.runCreditBalanceRefundByLoanIdExpectingFailure(loanId,
                 WorkingCapitalLoanDisbursementTestBuilder.buildCreditBalanceRefundRequest(disbursementDate.plusDays(2),
@@ -174,7 +176,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
     public void testCreditBalanceRefundRaisesExternalBusinessEvents() {
         externalEventHelper.enableBusinessEvent(WC_CBR_TXN_EVENT);
 
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant();
         final Long loanId = createOverpaidLoan(BigDecimal.valueOf(100), disbursementDate);
         final LocalDate refundDate = disbursementDate.plusDays(2);
         BusinessDateHelper.runAt(refundDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")), () -> {
@@ -190,7 +192,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
 
     @Test
     public void testCreditBalanceRefundWithNullPaymentDetailsDoesNotFailWith500() {
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant();
         final Long loanId = createOverpaidLoan(BigDecimal.valueOf(100), disbursementDate);
         final GetBalance balanceBeforeRefund = loanHelper.retrieveById(loanId).getBalance();
         final var request = WorkingCapitalLoanDisbursementTestBuilder.buildCreditBalanceRefundRequest(disbursementDate.plusDays(2),
@@ -217,7 +219,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
 
     @Test
     public void testCreditBalanceRefundWithDuplicateTransactionExternalIdFails() {
-        final LocalDate disbursementDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate disbursementDate = Utils.getLocalDateOfTenant();
         final String sharedExternalId = "wcl-cbr-ext-" + UUID.randomUUID();
         final Long loanId1 = createOverpaidLoan(BigDecimal.valueOf(100), disbursementDate);
         final Long loanId2 = createOverpaidLoan(BigDecimal.valueOf(150), disbursementDate);
@@ -263,7 +265,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
 
     private Long createProduct() {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         final Long productId = productHelper
                 .createWorkingCapitalLoanProduct(
                         new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
@@ -273,7 +275,7 @@ public class WorkingCapitalLoanCreditBalanceRefundTest {
     }
 
     private Long createClient() {
-        return ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+        return clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
     }
 
     private Long submitAndTrackLoan(final PostWorkingCapitalLoansRequest submitJson) {

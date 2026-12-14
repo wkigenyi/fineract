@@ -97,7 +97,7 @@ class AdvancedPaymentScheduleReAgeMappingTest {
     @BeforeEach
     void setUp() {
         underTest = new AdvancedPaymentScheduleTransactionProcessor(mock(EMICalculator.class), null, null,
-                mock(LoanScheduleComponent.class), null, null, null, null, null);
+                mock(LoanScheduleComponent.class), null, null, null, null, null, null);
 
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Asia/Kolkata", null));
         ThreadLocalContextUtil.setActionContext(ActionContext.DEFAULT);
@@ -209,6 +209,7 @@ class AdvancedPaymentScheduleReAgeMappingTest {
         lenient().when(period.getPaidPrincipal()).thenReturn(paidAmount);
         lenient().when(period.getPaidInterest()).thenReturn(zero);
         lenient().when(period.getCreditedPrincipal()).thenReturn(zero);
+        lenient().when(period.getCreditedInterest()).thenReturn(zero);
         return period;
     }
 

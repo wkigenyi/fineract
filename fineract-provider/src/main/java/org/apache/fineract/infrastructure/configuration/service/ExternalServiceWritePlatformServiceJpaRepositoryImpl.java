@@ -28,9 +28,12 @@ import org.apache.fineract.infrastructure.configuration.domain.ExternalServicesP
 import org.apache.fineract.infrastructure.configuration.domain.ExternalServicesPropertiesRepository;
 import org.apache.fineract.infrastructure.configuration.domain.ExternalServicesPropertiesRepositoryWrapper;
 import org.apache.fineract.infrastructure.configuration.serialization.ExternalServicesPropertiesCommandFromApiJsonDeserializer;
+import org.apache.fineract.infrastructure.configuration.service.ExternalServicesConstants.ExternalservicePropertiesJSONinputParams;
+import org.apache.fineract.infrastructure.configuration.service.ExternalServicesConstants.SMTPJSONinputParams;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
+import org.apache.fineract.infrastructure.core.service.StringUtil;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +46,8 @@ public class ExternalServiceWritePlatformServiceJpaRepositoryImpl implements Ext
 
     @SuppressWarnings("unused")
     private static final Logger LOG = LoggerFactory.getLogger(ExternalServiceWritePlatformServiceJpaRepositoryImpl.class);
+    // sent instead of the SMTP password when the password is not changed
+    private static final String UNCHANGED_PASSWORD_PLACEHOLDER = "XXXX";
 
     private final PlatformSecurityContext context;
     private final ExternalServicesPropertiesRepositoryWrapper repositoryWrapper;
@@ -64,7 +69,7 @@ public class ExternalServiceWritePlatformServiceJpaRepositoryImpl implements Ext
             String name = it.next();
             final ExternalServicesProperties externalServicesProperties = this.repositoryWrapper.findOneByIdAndName(externalServiceId, name,
                     externalServiceName);
-            final Map<String, Object> changes = externalServicesProperties.update(command, name);
+            final Map<String, Object> changes = updateProperty(externalServicesProperties, command, name);
             changesList.putAll(changes);
             if (!changes.isEmpty()) {
                 this.repository.saveAndFlush(externalServicesProperties);
@@ -77,6 +82,33 @@ public class ExternalServiceWritePlatformServiceJpaRepositoryImpl implements Ext
                 .build();
         //
 
+    }
+
+    private Map<String, Object> updateProperty(final ExternalServicesProperties property, final JsonCommand command,
+            final String paramName) {
+        final Map<String, Object> actualChanges = new LinkedHashMap<>(2);
+
+        final String valueParamName = ExternalservicePropertiesJSONinputParams.VALUE.getValue();
+        if (command.isChangeInStringParameterNamed(paramName, property.getValue())) {
+            final String newValue = command.stringValueOfParameterNamed(paramName);
+            if (isUnchangedPasswordPlaceholder(paramName, newValue) || isMaskedSecretValue(paramName, property.getValue(), newValue)) {
+                // The placeholder or the masked form of the stored secret was sent back, so the stored value is kept.
+                return actualChanges;
+            }
+            actualChanges.put(valueParamName, newValue);
+            property.updateValue(newValue);
+        }
+
+        return actualChanges;
+    }
+
+    private static boolean isUnchangedPasswordPlaceholder(final String paramName, final String newValue) {
+        return SMTPJSONinputParams.PASSWORD.getValue().equals(paramName) && UNCHANGED_PASSWORD_PLACEHOLDER.equals(newValue);
+    }
+
+    private static boolean isMaskedSecretValue(final String paramName, final String storedValue, final String newValue) {
+        return storedValue != null && newValue != null && ExternalServicesSecretProperties.isSecretProperty(paramName)
+                && newValue.equals(StringUtil.maskValue(storedValue));
     }
 
 }

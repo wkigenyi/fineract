@@ -46,13 +46,13 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
-import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.collections4.CollectionUtils;
@@ -78,6 +78,7 @@ import org.apache.fineract.portfolio.loanaccount.domain.transactionprocessor.Loa
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanApplicationTerms;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanProduct;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanProductRelatedDetail;
+import org.apache.fineract.portfolio.loanproduct.domain.LoanSupportedFeeRefundTypes;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanSupportedInterestRefundTypes;
 import org.apache.fineract.portfolio.loanproduct.domain.RepaymentStartDateType;
 import org.apache.fineract.portfolio.rate.domain.Rate;
@@ -183,7 +184,7 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     @Column(name = "term_period_frequency_enum", nullable = false)
     private PeriodFrequencyType termPeriodFrequencyType;
 
-    @Setter(AccessLevel.PACKAGE)
+    @Setter
     @Column(name = "loan_status_id", nullable = false)
     @Convert(converter = LoanStatusConverter.class)
     private LoanStatus loanStatus;
@@ -707,6 +708,37 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         this.loanCollateralManagements.addAll(associateWithThisLoan(loanCollateral));
     }
 
+    public void mergeLoanCollateral(final Set<LoanCollateralManagement> loanCollateral) {
+        if (this.loanCollateralManagements == null) {
+            this.loanCollateralManagements = new HashSet<>();
+        }
+        final Map<Long, LoanCollateralManagement> existingById = this.loanCollateralManagements.stream()
+                .filter(existing -> existing.getId() != null)
+                .collect(Collectors.toMap(LoanCollateralManagement::getId, existing -> existing));
+        final Set<LoanCollateralManagement> merged = new HashSet<>();
+        for (final LoanCollateralManagement item : loanCollateral) {
+            final LoanCollateralManagement existing = item.getId() == null ? null : existingById.get(item.getId());
+            if (existing == null) {
+                item.setLoan(this);
+                merged.add(item);
+            } else {
+                existing.setQuantity(item.getQuantity());
+                existing.setClientCollateralManagement(item.getClientCollateralManagement());
+                merged.add(existing);
+            }
+        }
+        this.loanCollateralManagements.removeIf(existing -> {
+            if (merged.contains(existing)) {
+                return false;
+            }
+            if (!existing.isReleased()) {
+                existing.getClientCollateralManagement().updateQuantityAfterLoanClosed(existing.getQuantity());
+            }
+            return true;
+        });
+        this.loanCollateralManagements.addAll(merged);
+    }
+
     public void updateLoanRates(final List<Rate> loanRates) {
         if (this.rates == null) {
             this.rates = new ArrayList<>();
@@ -1224,7 +1256,8 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     public boolean isUserTransaction(LoanTransaction transaction) {
-        return !(transaction.isReversed() || transaction.isAccrualRelated() || transaction.isIncomePosting());
+        return !(transaction.isReversed() || transaction.isAccrualRelated() || transaction.isIncomePosting()
+                || transaction.isDeferredCharge());
     }
 
     public LocalDate getLastUserTransactionDateExcludingAmortization() {
@@ -1310,13 +1343,14 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     public LoanDisbursementDetails getDisbursementDetails(final LocalDate transactionDate, final BigDecimal transactionAmount) {
+        LoanDisbursementDetails lastMatching = null;
         for (LoanDisbursementDetails disbursementDetail : this.disbursementDetails) {
-            if (!disbursementDetail.isReversed() && disbursementDetail.getDisbursementDate().equals(transactionDate)
+            if (!disbursementDetail.isReversed() && DateUtils.isEqual(transactionDate, disbursementDetail.getDisbursementDate())
                     && (disbursementDetail.getPrincipal().compareTo(transactionAmount) == 0)) {
-                return disbursementDetail;
+                lastMatching = disbursementDetail;
             }
         }
-        return null;
+        return lastMatching;
     }
 
     public BigDecimal getPrincipalAmountForRepaymentSchedule() {
@@ -1411,6 +1445,10 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         return this.isNpa;
     }
 
+    public void clearNpa() {
+        this.isNpa = false;
+    }
+
     public Integer getLoanRepaymentScheduleInstallmentsSize() {
         return this.repaymentScheduleInstallments.size();
     }
@@ -1421,7 +1459,6 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
-     * @param date
      * @return a schedule installment is related to the provided date
      **/
     public LoanRepaymentScheduleInstallment getRelatedRepaymentScheduleInstallment(final LocalDate date) {
@@ -1703,10 +1740,6 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         this.loanTransactions.size(); // NOSONAR
     }
 
-    public void initializeRepaymentSchedule() {
-        this.repaymentScheduleInstallments.size(); // NOSONAR
-    }
-
     public boolean hasInvalidLoanType() {
         return getLoanType() == AccountType.INVALID;
     }
@@ -1808,10 +1841,15 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
                 .map(LoanSupportedInterestRefundTypes::getTransactionType).toList();
     }
 
+    public List<LoanTransactionType> getSupportedFeeRefundTransactionTypes() {
+        return getLoanProductRelatedDetail().getSupportedFeeRefundTypes().stream().map(LoanSupportedFeeRefundTypes::getTransactionType)
+                .toList();
+    }
+
     public LoanTransaction getLastUserTransaction() {
         return getLoanTransactions().stream() //
-                .filter(t -> t.isNotReversed()
-                        && !(t.isAccrual() || t.isAccrualAdjustment() || t.isIncomePosting() || t.isAmortizationRelated())) //
+                .filter(t -> t.isNotReversed() && !(t.isAccrual() || t.isAccrualAdjustment() || t.isIncomePosting()
+                        || t.isAmortizationRelated() || t.isDeferredCharge())) //
                 .reduce((first, second) -> second) //
                 .orElse(null);
     }

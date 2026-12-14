@@ -67,6 +67,7 @@ public class LoanTransactionEnumData implements Serializable, LoanTransactionTyp
     private final boolean reAmortize;
     private final boolean accrualActivity;
     private final boolean interestRefund;
+    private final boolean feeRefund;
     private final boolean accrualAdjustment;
     private final boolean capitalizedIncome;
     private final boolean capitalizedIncomeAmortization;
@@ -78,6 +79,9 @@ public class LoanTransactionEnumData implements Serializable, LoanTransactionTyp
     private final boolean buyDownFeeAdjustment;
     private final boolean buyDownFeeAmortization;
     private final boolean buyDownFeeAmortizationAdjustment;
+    private final boolean deferredCharge;
+    private final boolean deferredChargeAmortization;
+    private final boolean deferredChargeAmortizationAdjustment;
 
     public LoanTransactionEnumData(final Long id, final String code, final String value) {
         this.id = id;
@@ -113,6 +117,7 @@ public class LoanTransactionEnumData implements Serializable, LoanTransactionTyp
         this.reAge = Long.valueOf(LoanTransactionType.REAGE.getValue()).equals(this.id);
         this.reAmortize = Long.valueOf(LoanTransactionType.REAMORTIZE.getValue()).equals(this.id);
         this.interestRefund = Long.valueOf(LoanTransactionType.INTEREST_REFUND.getValue()).equals(this.id);
+        this.feeRefund = Long.valueOf(LoanTransactionType.FEE_REFUND.getValue()).equals(this.id);
         this.accrualAdjustment = Long.valueOf(LoanTransactionType.ACCRUAL_ADJUSTMENT.getValue()).equals(this.id);
         this.capitalizedIncome = Long.valueOf(LoanTransactionType.CAPITALIZED_INCOME.getValue()).equals(this.id);
         this.capitalizedIncomeAmortization = Long.valueOf(LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION.getValue()).equals(this.id);
@@ -125,6 +130,10 @@ public class LoanTransactionEnumData implements Serializable, LoanTransactionTyp
         this.buyDownFeeAdjustment = Long.valueOf(LoanTransactionType.BUY_DOWN_FEE_ADJUSTMENT.getValue()).equals(this.id);
         this.buyDownFeeAmortization = Long.valueOf(LoanTransactionType.BUY_DOWN_FEE_AMORTIZATION.getValue()).equals(this.id);
         this.buyDownFeeAmortizationAdjustment = Long.valueOf(LoanTransactionType.BUY_DOWN_FEE_AMORTIZATION_ADJUSTMENT.getValue())
+                .equals(this.id);
+        this.deferredCharge = Long.valueOf(LoanTransactionType.DEFERRED_CHARGE.getValue()).equals(this.id);
+        this.deferredChargeAmortization = Long.valueOf(LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION.getValue()).equals(this.id);
+        this.deferredChargeAmortizationAdjustment = Long.valueOf(LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION_ADJUSTMENT.getValue())
                 .equals(this.id);
     }
 

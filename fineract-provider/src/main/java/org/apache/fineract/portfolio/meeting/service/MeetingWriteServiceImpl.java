@@ -191,7 +191,7 @@ public class MeetingWriteServiceImpl implements MeetingWriteService {
                 entityType.getValue());
 
         if (calendarInstance == null) {
-            throw new CalendarInstanceNotFoundException("for." + entityType.name().toLowerCase() + "not.found",
+            throw new CalendarInstanceNotFoundException("for." + entityType.name().toLowerCase(Locale.ROOT) + "not.found",
                     "No Calendar Instance details found for group with identifier " + entityId + " and calendar with identifier "
                             + calendarId,
                     entityId, calendarId);
@@ -200,7 +200,7 @@ public class MeetingWriteServiceImpl implements MeetingWriteService {
         return calendarInstance;
     }
 
-    HashSet<MeetingAttendance> getClientsAttendance(Meeting meeting, List<MeetingAttendanceData> attendances) {
+    Set<MeetingAttendance> getClientsAttendance(Meeting meeting, List<MeetingAttendanceData> attendances) {
         var meetingAttendances = new HashSet<MeetingAttendance>();
 
         if (attendances == null) {

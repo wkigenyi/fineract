@@ -27,10 +27,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
+import org.apache.fineract.client.models.AdvancedPaymentData;
 import org.apache.fineract.client.models.AllowAttributeOverrides;
+import org.apache.fineract.client.models.CreditAllocationData;
+import org.apache.fineract.client.models.CreditAllocationOrder;
 import org.apache.fineract.client.models.GetLoanPaymentChannelToFundSourceMappings;
 import org.apache.fineract.client.models.LoanProductChargeData;
 import org.apache.fineract.client.models.LoanProductChargeToGLAccountMapper;
+import org.apache.fineract.client.models.PaymentAllocationOrder;
 import org.apache.fineract.client.models.PostChargeOffReasonToExpenseAccountMappings;
 import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.test.data.AccountingRule;
@@ -56,6 +60,7 @@ import org.apache.fineract.test.data.accounttype.DefaultAccountType;
 import org.apache.fineract.test.data.codevalue.CodeValueResolver;
 import org.apache.fineract.test.data.codevalue.DefaultCodeValue;
 import org.apache.fineract.test.data.delinquency.DelinquencyBucketResolver;
+import org.apache.fineract.test.data.loanproduct.DefaultLoanProduct;
 import org.apache.fineract.test.data.paymenttype.DefaultPaymentType;
 import org.apache.fineract.test.data.paymenttype.PaymentTypeResolver;
 import org.apache.fineract.test.helper.CodeHelper;
@@ -87,6 +92,8 @@ public class LoanProductsRequestFactory {
     public static final String NAME_PREFIX_INTEREST_RECALCULATION = "LP2InterestRecalculation-";
     public static final String DATE_FORMAT = "dd MMMM yyyy";
     public static final String LOCALE_EN = "en";
+    // The maximum length of a product short name
+    private static final int SHORT_NAME_LENGTH = 8;
     public static final String DESCRIPTION = "30 days repayment";
     public static final String DESCRIPTION_LP2 = "4 installments repayment";
     public static final String DESCRIPTION_LP2_EMI = "4 installments repayment with EMI";
@@ -95,6 +102,8 @@ public class LoanProductsRequestFactory {
     public static final String DESCRIPTION_INTEREST_DECLINING = "30 days repayment with 12% interest - DECLINING BALANCE";
     public static final String DESCRIPTION_INTEREST_DECLINING_BALANCE_DAILY_RECALCULATION_COMPOUNDING_MONTHLY = "LP1-1MONTH with 12% DECLINING BALANCE interest, interest period: Daily, Interest recalculation-Monthly, Compounding:Interest";
     public static final String DESCRIPTION_INTEREST_DECLINING_BALANCE_DAILY_RECALCULATION_COMPOUNDING_NONE = "LP1 with 12% DECLINING BALANCE interest, interest period: Daily, Interest recalculation-Daily, Compounding:none";
+    public static final String DESCRIPTION_LP1_MONTH_END_DUE_DATE = "LP1 monthly repayment with month end due date strategy";
+    public static final String DESCRIPTION_LP2_MONTH_END_DUE_DATE = "LP2 monthly repayment with month end due date strategy";
     public static final Long FUND_ID = FundId.LENDER_A.value;
     public static final String CURRENCY_CODE = "EUR";
     public static final String CURRENCY_CODE_USD = "USD";
@@ -166,9 +175,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 0)//
-                .maxInterestRatePerPeriod((double) 0)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(0.0)//
+                .maxInterestRatePerPeriod(0.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_MONTH)//
                 .repaymentEvery(30)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_DAYS)//
@@ -276,9 +285,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 30)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(30.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(30)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_DAYS)//
@@ -384,9 +393,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 30)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(30.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(30)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_DAYS)//
@@ -491,9 +500,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 30)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(30.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(1)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_MONTHS)//
@@ -604,9 +613,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 30)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(30.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(30)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_DAYS)//
@@ -739,22 +748,22 @@ public class LoanProductsRequestFactory {
                 .loanScheduleProcessingType("HORIZONTAL")//
                 .loanScheduleType("PROGRESSIVE")//
                 .locale(LOCALE_EN)//
-                .maxInterestRatePerPeriod((double) 50)//
+                .maxInterestRatePerPeriod(50.0)//
                 .maxNumberOfRepayments(48)//
-                .maxPrincipal((double) 10000)//
+                .maxPrincipal(10000.0)//
                 .maxTrancheCount(10)//
-                .minInterestRatePerPeriod((double) 0)//
+                .minInterestRatePerPeriod(0.0)//
                 .minNumberOfRepayments(1)//
-                .minPrincipal((double) 1)//
+                .minPrincipal(1.0)//
                 .multiDisburseLoan(true)//
                 .numberOfRepaymentVariationsForBorrowerCycle(new ArrayList<>())//
                 .numberOfRepayments(3)//
-                .outstandingLoanBalance((double) 10000)//
+                .outstandingLoanBalance(10000.0)//
                 .overAppliedCalculationType("flat")//
                 .overAppliedNumber(10000)//
                 .overDueDaysForRepaymentEvent(2)//
                 .preClosureInterestCalculationStrategy(1)//
-                .principal((double) 40)//
+                .principal(40.0)//
                 .principalThresholdForLastInstallment(50)//
                 .principalVariationsForBorrowerCycle(new ArrayList<>())//
                 .recalculationRestFrequencyInterval(1)//
@@ -833,9 +842,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(3)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 0)//
-                .maxInterestRatePerPeriod((double) 0)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(0.0)//
+                .maxInterestRatePerPeriod(0.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_MONTH)//
                 .repaymentEvery(15)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_DAYS)//
@@ -946,9 +955,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(3)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 30)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(30.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(15)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_DAYS)//
@@ -1056,9 +1065,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(4)//
                 .maxNumberOfRepayments(100)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 90)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(90.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(15)//
                 .repaymentStartDateType(1)//
@@ -1182,9 +1191,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(4)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 60)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(60.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(15)//
                 .repaymentStartDateType(1)//
@@ -1305,9 +1314,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(3)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 0)//
-                .maxInterestRatePerPeriod((double) 0)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(0.0)//
+                .maxInterestRatePerPeriod(0.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_MONTH)//
                 .repaymentEvery(15)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_DAYS)//
@@ -1434,9 +1443,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(4)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 60)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(60.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(15)//
                 .repaymentStartDateType(1)//
@@ -1544,9 +1553,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(3)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 0)//
-                .maxInterestRatePerPeriod((double) 0)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(0.0)//
+                .maxInterestRatePerPeriod(0.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_MONTH)//
                 .repaymentEvery(15)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_DAYS)//
@@ -1692,9 +1701,9 @@ public class LoanProductsRequestFactory {
                 .numberOfRepayments(4)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod((double) 0)//
-                .interestRatePerPeriod((double) 12)//
-                .maxInterestRatePerPeriod((double) 90)//
+                .minInterestRatePerPeriod(0.0)//
+                .interestRatePerPeriod(12.0)//
+                .maxInterestRatePerPeriod(90.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .repaymentEvery(15)//
                 .repaymentStartDateType(1)//
@@ -1823,8 +1832,8 @@ public class LoanProductsRequestFactory {
                 .repaymentEvery(1)//
                 .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_MONTHS)//
                 .interestRatePerPeriod(9.99)//
-                .minInterestRatePerPeriod((double) 0)//
-                .maxInterestRatePerPeriod((double) 50)//
+                .minInterestRatePerPeriod(0.0)//
+                .maxInterestRatePerPeriod(50.0)//
                 .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_YEAR)//
                 .isLinkedToFloatingInterestRates(false)//
                 .allowVariableInstallments(false)//
@@ -1902,9 +1911,193 @@ public class LoanProductsRequestFactory {
                 .locale(LOCALE_EN);//
     }
 
+    public PostLoanProductsRequest defaultLoanProductsRequestLP1MonthEndDueDateClampActual() {
+        return createBaseLP1MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.LAST_DAY_OF_MONTH, DAYS_IN_YEAR_TYPE,
+                DAYS_IN_MONTH_TYPE);
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP1MonthEndDueDateRollActual() {
+        return createBaseLP1MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.FIRST_DAY_OF_NEXT_MONTH,
+                DAYS_IN_YEAR_TYPE, DAYS_IN_MONTH_TYPE);
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP1MonthEndDueDateClamp36030() {
+        return createBaseLP1MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.LAST_DAY_OF_MONTH,
+                DAYS_IN_YEAR_TYPE_360, DAYS_IN_MONTH_TYPE_30);
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP1MonthEndDueDateRoll36030() {
+        return createBaseLP1MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.FIRST_DAY_OF_NEXT_MONTH,
+                DAYS_IN_YEAR_TYPE_360, DAYS_IN_MONTH_TYPE_30);
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2MonthEndDueDateClampActual() {
+        return createBaseLP2MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.LAST_DAY_OF_MONTH, DAYS_IN_YEAR_TYPE,
+                DAYS_IN_MONTH_TYPE);
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2MonthEndDueDateRollActual() {
+        return createBaseLP2MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.FIRST_DAY_OF_NEXT_MONTH,
+                DAYS_IN_YEAR_TYPE, DAYS_IN_MONTH_TYPE);
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2MonthEndDueDateRollActualInterestRecalc() {
+        return createBaseLP2MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.FIRST_DAY_OF_NEXT_MONTH,
+                DAYS_IN_YEAR_TYPE, DAYS_IN_MONTH_TYPE)//
+                .isInterestRecalculationEnabled(true)//
+                .preClosureInterestCalculationStrategy(PRE_CLOSURE_INTEREST_CALCULATION_RULE_TILL_PRE_CLOSE_DATE)//
+                .rescheduleStrategyMethod(AdvancePaymentsAdjustmentType.ADJUST_LAST_UNPAID_PERIOD.value)//
+                .interestRecalculationCompoundingMethod(INTEREST_RECALCULATION_COMPOUND_METHOD_NONE)//
+                .recalculationRestFrequencyType(FREQUENCY_FOR_RECALCULATE_OUTSTANDING_DAILY)//
+                .recalculationRestFrequencyInterval(1);
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2MonthEndDueDateClamp36030() {
+        return createBaseLP2MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.LAST_DAY_OF_MONTH,
+                DAYS_IN_YEAR_TYPE_360, DAYS_IN_MONTH_TYPE_30);
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2MonthEndDueDateRoll36030() {
+        return createBaseLP2MonthEndDueDateRequest(PostLoanProductsRequest.MonthEndDueDateStrategyEnum.FIRST_DAY_OF_NEXT_MONTH,
+                DAYS_IN_YEAR_TYPE_360, DAYS_IN_MONTH_TYPE_30);
+    }
+
+    private PostLoanProductsRequest createBaseLP1MonthEndDueDateRequest(
+            PostLoanProductsRequest.MonthEndDueDateStrategyEnum monthEndDueDateStrategy, Integer daysInYearType, Integer daysInMonthType) {
+        return defaultLoanProductsRequestLP1InterestDeclining()//
+                .description(DESCRIPTION_LP1_MONTH_END_DUE_DATE)//
+                .repaymentEvery(1)//
+                .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_MONTHS)//
+                .numberOfRepayments(3)//
+                .principal(10000.0)//
+                .minPrincipal(100.0)//
+                .maxPrincipal(100000.0)//
+                .daysInYearType(daysInYearType)//
+                .daysInMonthType(daysInMonthType)//
+                .loanScheduleType("CUMULATIVE")//
+                .loanScheduleProcessingType((String) null)//
+                .monthEndDueDateStrategy(monthEndDueDateStrategy);
+    }
+
+    private PostLoanProductsRequest createBaseLP2MonthEndDueDateRequest(
+            PostLoanProductsRequest.MonthEndDueDateStrategyEnum monthEndDueDateStrategy, Integer daysInYearType, Integer daysInMonthType) {
+        return defaultLoanProductsRequestLP2Emi()//
+                .description(DESCRIPTION_LP2_MONTH_END_DUE_DATE)//
+                .repaymentEvery(1)//
+                .repaymentFrequencyType(REPAYMENT_FREQUENCY_TYPE_MONTHS)//
+                .numberOfRepayments(3)//
+                .principal(10000.0)//
+                .minPrincipal(100.0)//
+                .maxPrincipal(100000.0)//
+                .daysInYearType(daysInYearType)//
+                .daysInMonthType(daysInMonthType)//
+                .paymentAllocation(createDefaultPaymentAllocation())//
+                .monthEndDueDateStrategy(monthEndDueDateStrategy);
+    }
+
+    /**
+     * LP2 with auto down payment and advanced payment allocation, the given charge attached at product level
+     * (LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_DP_FEE_ON_PRODUCT)
+     */
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2DownPaymentFeeOnProduct(final Long chargeId) {
+        return defaultLoanProductsRequestLP2()//
+                .name(DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_DP_FEE_ON_PRODUCT.getName())//
+                .transactionProcessingStrategyCode(ADVANCED_PAYMENT_ALLOCATION.getValue())//
+                .loanScheduleType("PROGRESSIVE")//
+                .charges(List.of(new LoanProductChargeData().id(chargeId)))//
+                .paymentAllocation(List.of(//
+                        createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                        createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                        createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                        createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT")));//
+    }
+
+    /**
+     * Progressive LP2 without down payment, the given charge attached at product level
+     */
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2WithoutDownPayment(final Long chargeId) {
+        return defaultLoanProductsRequestLP2InterestDailyRecalculation()//
+                .charges(List.of(new LoanProductChargeData().id(chargeId)))//
+                .paymentAllocation(createDefaultPaymentAllocation());//
+    }
+
+    /**
+     * LP2 EMI with accrual accounting and the default advanced payment allocation
+     */
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2EmiAdvancedPaymentAllocation() {
+        return defaultLoanProductsRequestLP2Emi()//
+                .paymentAllocation(createDefaultPaymentAllocation());
+    }
+
+    /**
+     * LP2 EMI 360/30 with daily interest recalculation till pre-close and the default advanced payment allocation, the
+     * same settings as LP2_ADV_PYMNT_INTEREST_DAILY_EMI_360_30_INTEREST_RECALCULATION_DAILY_TILL_PRECLOSE
+     */
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2InterestRecalculationDailyTillPreClose() {
+        return defaultLoanProductsRequestLP2Emi()//
+                .daysInYearType(DaysInYearType.DAYS360.value)//
+                .daysInMonthType(DaysInMonthType.DAYS30.value)//
+                .isInterestRecalculationEnabled(true)//
+                .preClosureInterestCalculationStrategy(1)//
+                .rescheduleStrategyMethod(4)//
+                .interestRecalculationCompoundingMethod(0)//
+                .recalculationRestFrequencyType(2)//
+                .recalculationRestFrequencyInterval(1)//
+                .paymentAllocation(createDefaultPaymentAllocation());
+    }
+
+    public PostLoanProductsRequest defaultLoanProductsRequestLP2EmiWithCreditAllocation(final List<CreditAllocationData> creditAllocation) {
+        return defaultLoanProductsRequestLP2Emi()//
+                .daysInYearType(DaysInYearType.DAYS360.value)//
+                .daysInMonthType(DaysInMonthType.DAYS30.value)//
+                .paymentAllocation(createDefaultPaymentAllocation())//
+                .creditAllocation(creditAllocation);
+    }
+
+    public static CreditAllocationData createCreditAllocation(final String transactionType, final String creditAllocationStrategy,
+            final List<String> creditAllocationRules) {
+        final CreditAllocationData creditAllocationData = new CreditAllocationData().transactionType(transactionType)
+                .creditAllocationStrategy(creditAllocationStrategy);
+        if (creditAllocationRules != null) {
+            final List<CreditAllocationOrder> creditAllocationOrders = new ArrayList<>();
+            for (int i = 0; i < creditAllocationRules.size(); i++) {
+                creditAllocationOrders.add(new CreditAllocationOrder().creditAllocationRule(creditAllocationRules.get(i)).order(i + 1));
+            }
+            creditAllocationData.setCreditAllocationOrder(creditAllocationOrders);
+        }
+        return creditAllocationData;
+    }
+
+    private List<AdvancedPaymentData> createDefaultPaymentAllocation() {
+        return List.of(createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"));
+    }
+
+    private AdvancedPaymentData createPaymentAllocation(final String transactionType, final String futureInstallmentAllocationRule) {
+        List<PaymentAllocationOrder> allocationOrder = List.of(
+                new PaymentAllocationOrder().paymentAllocationRule("PAST_DUE_PENALTY").order(1),
+                new PaymentAllocationOrder().paymentAllocationRule("PAST_DUE_FEE").order(2),
+                new PaymentAllocationOrder().paymentAllocationRule("PAST_DUE_PRINCIPAL").order(3),
+                new PaymentAllocationOrder().paymentAllocationRule("PAST_DUE_INTEREST").order(4),
+                new PaymentAllocationOrder().paymentAllocationRule("DUE_PENALTY").order(5),
+                new PaymentAllocationOrder().paymentAllocationRule("DUE_FEE").order(6),
+                new PaymentAllocationOrder().paymentAllocationRule("DUE_PRINCIPAL").order(7),
+                new PaymentAllocationOrder().paymentAllocationRule("DUE_INTEREST").order(8),
+                new PaymentAllocationOrder().paymentAllocationRule("IN_ADVANCE_PENALTY").order(9),
+                new PaymentAllocationOrder().paymentAllocationRule("IN_ADVANCE_FEE").order(10),
+                new PaymentAllocationOrder().paymentAllocationRule("IN_ADVANCE_PRINCIPAL").order(11),
+                new PaymentAllocationOrder().paymentAllocationRule("IN_ADVANCE_INTEREST").order(12));
+        return new AdvancedPaymentData().transactionType(transactionType).futureInstallmentAllocationRule(futureInstallmentAllocationRule)
+                .paymentAllocationOrder(allocationOrder);
+    }
+
+    /**
+     * Makes a random product short name. Each feature file runs in a new JVM against the same database, thus the set
+     * prevents the same name only in one JVM. The name has the maximum length of 8 characters. Thus, it is almost not
+     * possible that a product of a previous JVM has the same name.
+     */
     public String generateShortNameSafely() {
         for (int counter = 0; counter < 999; counter++) {
-            String generatedShortName = Utils.randomStringGenerator("", 4);
+            String generatedShortName = Utils.randomStringGenerator("", SHORT_NAME_LENGTH);
             if (productShortNameMap.add(generatedShortName)) {
                 return generatedShortName;
             }

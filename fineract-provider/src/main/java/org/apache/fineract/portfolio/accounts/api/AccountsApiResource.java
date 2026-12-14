@@ -52,6 +52,7 @@ import org.apache.fineract.infrastructure.core.data.UploadRequest;
 import org.apache.fineract.infrastructure.core.serialization.ApiRequestJsonSerializationSettings;
 import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
 import org.apache.fineract.infrastructure.core.service.Page;
+import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.accounts.data.AccountData;
 import org.apache.fineract.portfolio.accounts.data.request.AccountRequest;
@@ -112,7 +113,7 @@ public class AccountsApiResource {
     public Page<AccountData> retrieveAllAccounts(@PathParam("type") @Parameter(description = "type") final String accountType,
             @QueryParam("offset") @Parameter(description = "offset") final Integer offset,
             @QueryParam("limit") @Parameter(description = "limit") final Integer limit) {
-        return shareAccountReadPlatformService.retrieveAll(offset, limit);
+        return shareAccountReadPlatformService.retrieveAll(offset, SearchParameters.pageLimit(limit));
     }
 
     @POST
@@ -120,7 +121,7 @@ public class AccountsApiResource {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Submit new share application", operationId = "createShareAccount", description = "Submits new share application\n\n"
             + "Mandatory Fields: clientId, productId, submittedDate, savingsAccountId, requestedShares, applicationDate\n\n"
-            + "Optional Fields: accountNo, externalId\n\n"
+            + "Optional Fields: accountNo, externalId, paymentTypeId, accountNumber, checkNumber, routingCode, receiptNumber, bankNumber\n\n"
             + "Inherited from Product (if not provided): minimumActivePeriod, minimumActivePeriodFrequencyType, lockinPeriodFrequency, lockinPeriodFrequencyType")
     @AlternativeOperationId("createAccount")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = AccountRequest.class)))

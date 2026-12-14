@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -45,12 +44,13 @@ import org.apache.fineract.client.models.WorkingCapitalLoanDelinquencyActionData
 import org.apache.fineract.client.models.WorkingCapitalLoanDelinquencyRangeScheduleData;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignGlobalConfigurationHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
-import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
-import org.apache.fineract.integrationtests.common.GlobalConfigurationHelper;
 import org.apache.fineract.integrationtests.common.Utils;
-import org.apache.fineract.integrationtests.common.products.DelinquencyRangesHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyActionHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyRangeScheduleHelper;
@@ -71,8 +71,11 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
     private static final int PERIOD_FREQUENCY_DAYS = 30;
     private static final BigDecimal PRINCIPAL = BigDecimal.valueOf(10000);
 
+    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private final WorkingCapitalLoanHelper applicationHelper = new WorkingCapitalLoanHelper();
     private final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
+
+    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
 
     /**
      * Disable is applied as of the current business date, has no end date while active and is visible via GET.
@@ -90,7 +93,7 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
                 .retrieveDelinquencyActions(loanId);
         assertEquals(1, actions.size());
         assertEquals(WorkingCapitalLoanDelinquencyActionData.ActionEnum.DISABLE, actions.getFirst().getAction());
-        assertEquals(LocalDate.now(ZoneId.systemDefault()), actions.getFirst().getStartDate(),
+        assertEquals(Utils.getLocalDateOfTenant(), actions.getFirst().getStartDate(),
                 "Disable must be applied as of the current business date");
         assertNull(actions.getFirst().getEndDate(), "An active disable must not have an end date");
     }
@@ -115,7 +118,7 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
     @Test
     public void testPauseResumeRescheduleBlockedWhileDisabled() {
         final Long loanId = setupActiveLoan();
-        final LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate today = Utils.getLocalDateOfTenant();
         WorkingCapitalLoanDelinquencyActionHelper.disableDelinquency(loanId);
 
         final CallFailedRuntimeException pauseException = assertThrows(CallFailedRuntimeException.class,
@@ -158,11 +161,10 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
         final WorkingCapitalLoanDelinquencyActionData closedDisable = actionsAfterEnable.getFirst();
         final WorkingCapitalLoanDelinquencyActionData enableRow = actionsAfterEnable.get(1);
         assertEquals(WorkingCapitalLoanDelinquencyActionData.ActionEnum.DISABLE, closedDisable.getAction());
-        assertEquals(LocalDate.now(ZoneId.systemDefault()).minusDays(1), closedDisable.getEndDate(),
+        assertEquals(Utils.getLocalDateOfTenant().minusDays(1), closedDisable.getEndDate(),
                 "The disable must be closed as of the day before the enable date");
         assertEquals(WorkingCapitalLoanDelinquencyActionData.ActionEnum.ENABLE, enableRow.getAction());
-        assertEquals(LocalDate.now(ZoneId.systemDefault()), enableRow.getStartDate(),
-                "The enable row is stamped with the enable (current) date");
+        assertEquals(Utils.getLocalDateOfTenant(), enableRow.getStartDate(), "The enable row is stamped with the enable (current) date");
         assertNull(enableRow.getEndDate(), "The enable row has no end date");
 
         // once enabled, disabling again is allowed
@@ -212,7 +214,7 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
         final Long clientId = createClient();
         final String externalId = Utils.randomStringGenerator("WCL_DIS_", 12);
         final Long loanId = submitAndApproveLoanWithExternalId(clientId, productId, externalId);
-        WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, LocalDate.now(ZoneId.systemDefault()).minusDays(5));
+        WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, Utils.getLocalDateOfTenant().minusDays(5));
 
         final PostWorkingCapitalLoansDelinquencyActionResponse disableResult = WorkingCapitalLoanDelinquencyActionHelper
                 .disableDelinquencyByExternalId(externalId);
@@ -241,7 +243,7 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
         WorkingCapitalLoanDelinquencyActionHelper.disableDelinquency(loanId);
 
         applicationHelper.makeRepaymentByLoanId(loanId, WorkingCapitalLoanDisbursementTestBuilder
-                .buildRepaymentRequest(LocalDate.now(ZoneId.systemDefault()), new BigDecimal("100"), null, "repayment", 1, null));
+                .buildRepaymentRequest(Utils.getLocalDateOfTenant(), new BigDecimal("100"), null, "repayment", 1, null));
         final Long repaymentTransactionId = findLatestTransactionId(loanId);
         applicationHelper.undoTransactionByLoanId(loanId, repaymentTransactionId);
 
@@ -269,12 +271,13 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
      */
     @Test
     public void testDisableLiftsActiveDelinquencyClassification() {
-        final GlobalConfigurationHelper globalConfigurationHelper = new GlobalConfigurationHelper();
+        final FeignGlobalConfigurationHelper globalConfigurationHelper = new FeignGlobalConfigurationHelper(
+                FineractFeignClientHelper.getFineractFeignClient());
         globalConfigurationHelper.updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_INSTANT_DELINQUENCY_CALCULATION,
                 new PutGlobalConfigurationsRequest().enabled(true));
         try {
             final Long loanId = setupActiveLoan(40);
-            final LocalDate today = LocalDate.now(ZoneId.systemDefault());
+            final LocalDate today = Utils.getLocalDateOfTenant();
 
             // The repayment triggers the instant classification and the expired unpaid period gets tagged.
             applicationHelper.makeRepaymentByLoanId(loanId, WorkingCapitalLoanDisbursementTestBuilder.buildRepaymentRequest(today,
@@ -302,14 +305,15 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
     @Test
     public void testUndoDisableDoesNotShiftPeriods() {
         final Long loanId = setupActiveLoan();
-        final LocalDate disableDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate disableDate = Utils.getLocalDateOfTenant();
         final LocalDate enableDate = disableDate.plusDays(3);
 
         final List<WorkingCapitalLoanDelinquencyRangeScheduleData> periodsBefore = WorkingCapitalLoanDelinquencyRangeScheduleHelper
                 .getDelinquencyRangeSchedule(loanId);
         final LocalDate toDateBefore = periodsBefore.getFirst().getToDate();
 
-        final GlobalConfigurationHelper globalConfigurationHelper = new GlobalConfigurationHelper();
+        final FeignGlobalConfigurationHelper globalConfigurationHelper = new FeignGlobalConfigurationHelper(
+                FineractFeignClientHelper.getFineractFeignClient());
         globalConfigurationHelper.updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_BUSINESS_DATE,
                 new PutGlobalConfigurationsRequest().enabled(true));
         try {
@@ -343,7 +347,7 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
         final Long productId = createProduct(bucketId);
         final Long clientId = createClient();
         final Long loanId = submitAndApproveLoanWithExternalId(clientId, productId, null);
-        WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, LocalDate.now(ZoneId.systemDefault()).minusDays(activatedDaysAgo));
+        WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, Utils.getLocalDateOfTenant().minusDays(activatedDaysAgo));
         return loanId;
     }
 
@@ -358,7 +362,7 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
     }
 
     private Long createWorkingCapitalLoanDelinquencyBucket(final int frequencyDays) {
-        final PostDelinquencyRangeResponse range1 = DelinquencyRangesHelper.createRange(new DelinquencyRangeRequest()
+        final PostDelinquencyRangeResponse range1 = delinquencyHelper.createRange(new DelinquencyRangeRequest()
                 .classification(Utils.randomStringGenerator("DLQ_R_", 10)).minimumAgeDays(1).maximumAgeDays(30).locale("en"));
         assertNotNull(range1);
 
@@ -374,13 +378,13 @@ public class WorkingCapitalLoanDelinquencyDisableIntegrationTest {
 
     private Long createProduct(final Long delinquencyBucketId) {
         final String uniqueName = "WCL Product " + Utils.randomStringGenerator("", 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                 .withShortName(uniqueShortName).withDelinquencyBucketId(delinquencyBucketId).build()).getResourceId();
     }
 
     private Long createClient() {
-        return ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+        return clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
     }
 
     private Long submitAndApproveLoanWithExternalId(final Long clientId, final Long productId, final String externalId) {

@@ -182,7 +182,7 @@ public final class WorkingCapitalLoanApiResourceSwagger {
         @Schema(example = "ext-id-001")
         public String externalId;
         @Schema(description = "Client object. Populated only by the loan template endpoint; null in loan details "
-                + "(loan details exposes clientId/clientAccountNo/clientName/clientOfficeId instead)")
+                + "(loan details exposes clientId/clientAccountNo/clientName/clientOfficeId/clientOfficeName instead)")
         public GetWorkingCapitalLoansClient client;
         @Schema(example = "1")
         public Long clientId;
@@ -194,6 +194,8 @@ public final class WorkingCapitalLoanApiResourceSwagger {
         public String clientExternalId;
         @Schema(example = "1")
         public Long clientOfficeId;
+        @Schema(example = "Head Office", description = "Client office name")
+        public String clientOfficeName;
         @Schema(example = "1")
         public Long fundId;
         @Schema(example = "Fund 1")
@@ -369,12 +371,15 @@ public final class WorkingCapitalLoanApiResourceSwagger {
             private GetWorkingCapitalLoanSummary() {}
 
             public CurrencyData currency;
-            @Schema(description = "Total principal due: original principal plus principalAdjustment. Already inclusive of "
-                    + "principalAdjustment — do not add the two together.")
+            @Schema(description = "Total principal due: original principal plus principalAdjustment and principalChargedBack. Already "
+                    + "inclusive of both - do not add them together.")
             public BigDecimal principal;
             public BigDecimal principalPaid;
             @Schema(description = "Principal re-injected by an over-refunding credit balance refund. Already included in principal.")
             public BigDecimal principalAdjustment;
+            @Schema(description = "Principal owed again because of chargebacks: the part of the chargebacks the overpayment did not pay back. "
+                    + "Already included in principal.")
+            public BigDecimal principalChargedBack;
             public BigDecimal principalOutstanding;
             public BigDecimal fee;
             public BigDecimal feePaid;
@@ -454,6 +459,8 @@ public final class WorkingCapitalLoanApiResourceSwagger {
         public BigDecimal principalPaid;
         @Schema(example = "0.00")
         public BigDecimal principalAdjustment;
+        @Schema(example = "0.00", description = "Principal owed again because of chargebacks")
+        public BigDecimal principalChargedBack;
         @Schema(example = "10000.00")
         public BigDecimal principalOutstanding;
         @Schema(example = "10000.00")

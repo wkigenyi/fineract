@@ -21,6 +21,8 @@ package org.apache.fineract.portfolio.loanaccount.domain;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -48,6 +50,9 @@ import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.portfolio.charge.domain.Charge;
+import org.apache.fineract.portfolio.charge.domain.ChargeAmortizationCalculationType;
+import org.apache.fineract.portfolio.charge.domain.ChargeAmortizationIncomeType;
+import org.apache.fineract.portfolio.charge.domain.ChargeAmortizationPeriodType;
 import org.apache.fineract.portfolio.charge.domain.ChargeCalculationType;
 import org.apache.fineract.portfolio.charge.domain.ChargePaymentMode;
 import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
@@ -143,11 +148,47 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     @OneToOne(mappedBy = "loancharge", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private LoanTrancheDisbursementCharge loanTrancheDisbursementCharge;
 
+    // Tranche whose down payment period a down payment fee belongs to; null for other charges and single disbursement
+    // loans
+    @ManyToOne
+    @JoinColumn(name = "loan_disbursement_detail_id")
+    private LoanDisbursementDetails disbursementDetail;
+
+    // Configured down payment fee a fee created by a downPaymentFeeAmount override replaces; only an active fee holds
+    // it
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "replaced_loan_charge_id")
+    private LoanCharge replacedLoanCharge;
+
+    // Created by a downPaymentFeeAmount override; a full undo of the disbursement deactivates it, with or without a
+    // replaced fee
+    @Column(name = "is_down_payment_fee_override", nullable = false)
+    private boolean downPaymentFeeOverride;
+
     @OneToMany(mappedBy = "loanCharge", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private Set<LoanChargePaidBy> loanChargePaidBySet = new HashSet<>();
 
     @OneToMany(mappedBy = "loanCharge", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<LoanChargeTaxDetails> taxDetails = new ArrayList<>();
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "amortization_period_type", length = 32, nullable = false)
+    private ChargeAmortizationPeriodType amortizationPeriodType = ChargeAmortizationPeriodType.NONE;
+
+    @Column(name = "amortization_days")
+    private Integer amortizationDays;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "amortization_calculation_type", length = 32)
+    private ChargeAmortizationCalculationType amortizationCalculationType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "amortization_income_type", length = 32)
+    private ChargeAmortizationIncomeType amortizationIncomeType;
+
+    public boolean isAmortized() {
+        return this.amortizationPeriodType != null && this.amortizationPeriodType.isAmortized();
+    }
 
     public void markAsFullyPaid() {
         this.amountPaid = this.amount;
@@ -252,6 +293,42 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
                 || ChargeTimeType.fromInt(this.chargeTime).equals(ChargeTimeType.TRANCHE_DISBURSEMENT);
     }
 
+    public boolean isDueAtDownPayment() {
+        return ChargeTimeType.fromInt(this.chargeTime).equals(ChargeTimeType.DOWN_PAYMENT);
+    }
+
+    // Like a tranche disbursement charge, the fee of a tranche that is not disbursed yet is not due: it is in no
+    // installment, allocation or accrual until its tranche is disbursed
+    public boolean isDownPaymentFeeAwaitingDisbursement() {
+        return isDueAtDownPayment() && this.disbursementDetail != null && this.disbursementDetail.actualDisbursementDate() == null;
+    }
+
+    public boolean isDownPaymentFeeOf(final LoanDisbursementDetails tranche) {
+        return isDueAtDownPayment() && isSameTranche(this.disbursementDetail, tranche);
+    }
+
+    public boolean isTrancheDisbursementChargeOf(final LoanDisbursementDetails tranche) {
+        return isTrancheDisbursementCharge() && this.loanTrancheDisbursementCharge != null
+                && isSameTranche(this.loanTrancheDisbursementCharge.getloanDisbursementDetails(), tranche);
+    }
+
+    // Compared by id, or as entity instances while the tranche is not saved yet: LoanDisbursementDetails.equals only
+    // compares the expected date and principal, which tranches of the same day can share
+    @SuppressWarnings("ReferenceEquality")
+    private static boolean isSameTranche(final LoanDisbursementDetails chargeTranche, final LoanDisbursementDetails tranche) {
+        if (chargeTranche == null || tranche == null) {
+            return false;
+        }
+        if (chargeTranche.getId() != null && tranche.getId() != null) {
+            return chargeTranche.getId().equals(tranche.getId());
+        }
+        return chargeTranche == tranche;
+    }
+
+    public boolean isDueAtDisbursementOrDownPayment() {
+        return isDueAtDisbursement() || isDueAtDownPayment();
+    }
+
     public boolean isSpecifiedDueDate() {
         return ChargeTimeType.fromInt(this.chargeTime).equals(ChargeTimeType.SPECIFIED_DUE_DATE);
     }
@@ -320,7 +397,6 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
-     * @param percentageOf
      * @returns a minimum cap or maximum cap set on charges if the criteria fits else it returns the percentageOf if the
      *          amount is within min and max cap
      */
@@ -423,13 +499,8 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
-     * @param incrementBy
-     *
-     * @param installmentNumber
-     *
      * @param feeAmount
      *            TODO
-     *
      *
      * @return Actual amount paid on this charge
      */
@@ -573,6 +644,7 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         if (!active) {
             this.overdueInstallmentCharge = null;
             this.loanTrancheDisbursementCharge = null;
+            this.replacedLoanCharge = null;
             this.clearLoanInstallmentCharges();
         }
     }
@@ -726,12 +798,12 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     public LoanChargeData toData() {
-        EnumOptionData chargeTimeTypeData = new EnumOptionData((long) getChargeTimeType().ordinal(), getChargeTimeType().getCode(),
+        EnumOptionData chargeTimeTypeData = new EnumOptionData((long) getChargeTimeType().getValue(), getChargeTimeType().getCode(),
                 String.valueOf(getChargeTimeType().getValue()));
-        EnumOptionData chargeCalculationTypeData = new EnumOptionData((long) getChargeCalculation().ordinal(),
+        EnumOptionData chargeCalculationTypeData = new EnumOptionData((long) getChargeCalculation().getValue(),
                 getChargeCalculation().getCode(), String.valueOf(getChargeCalculation().getValue()));
-        EnumOptionData chargePaymentModeData = new EnumOptionData((long) getChargePaymentMode().ordinal(), getChargePaymentMode().getCode(),
-                String.valueOf(getChargePaymentMode().getValue()));
+        EnumOptionData chargePaymentModeData = new EnumOptionData((long) getChargePaymentMode().getValue(),
+                getChargePaymentMode().getCode(), String.valueOf(getChargePaymentMode().getValue()));
         List<LoanInstallmentChargeData> loanInstallmentChargeDataList = installmentCharges().stream().map(LoanInstallmentCharge::toData)
                 .toList();
 
@@ -741,7 +813,13 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
                 .submittedOnDate(submittedOnDate).dueDate(dueDate).chargeCalculationType(chargeCalculationTypeData).percentage(percentage)
                 .amountPercentageAppliedTo(amountPercentageAppliedTo).amountOrPercentage(amountOrPercentage).penalty(penaltyCharge)
                 .chargePaymentMode(chargePaymentModeData).paid(paid).waived(waived).loanId(loan.getId()).minCap(minCap).maxCap(maxCap)
-                .installmentChargeData(loanInstallmentChargeDataList).externalId(externalId).build();
+                .installmentChargeData(loanInstallmentChargeDataList).externalId(externalId)
+                .amortizationPeriodType(amortizationPeriodType == null ? null : amortizationPeriodType.getValueAsStringEnumOptionData())
+                .amortizationDays(amortizationDays)
+                .amortizationCalculationType(
+                        amortizationCalculationType == null ? null : amortizationCalculationType.getValueAsStringEnumOptionData())
+                .amortizationIncomeType(amortizationIncomeType == null ? null : amortizationIncomeType.getValueAsStringEnumOptionData())
+                .build();
     }
 
     public boolean hasInstallmentFor(final LoanRepaymentScheduleInstallment installment) {

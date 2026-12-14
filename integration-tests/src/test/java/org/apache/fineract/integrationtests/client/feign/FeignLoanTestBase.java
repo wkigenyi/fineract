@@ -24,15 +24,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.google.gson.Gson;
-import com.google.gson.reflect.TypeToken;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,7 +49,8 @@ import org.apache.fineract.client.models.BatchRequest;
 import org.apache.fineract.client.models.BatchResponse;
 import org.apache.fineract.client.models.BuyDownFeeAmortizationDetails;
 import org.apache.fineract.client.models.CapitalizedIncomeDetails;
-import org.apache.fineract.client.models.ChargeRequest;
+import org.apache.fineract.client.models.ChargeCreateRequest;
+import org.apache.fineract.client.models.ChargeCreateResponse;
 import org.apache.fineract.client.models.DeleteLoansLoanIdChargesChargeIdResponse;
 import org.apache.fineract.client.models.DeleteLoansLoanIdResponse;
 import org.apache.fineract.client.models.DisbursementDetail;
@@ -73,7 +71,6 @@ import org.apache.fineract.client.models.LoanApprovedAmountHistoryData;
 import org.apache.fineract.client.models.LoanCapitalizedIncomeData;
 import org.apache.fineract.client.models.LoanPointInTimeData;
 import org.apache.fineract.client.models.LoanScheduleData;
-import org.apache.fineract.client.models.PostChargesResponse;
 import org.apache.fineract.client.models.PostCreateRescheduleLoansRequest;
 import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesChargeIdRequest;
@@ -114,6 +111,7 @@ import org.apache.fineract.integrationtests.client.feign.helpers.FeignExternalEv
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignGlobalConfigurationHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignJournalEntryHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignLoanHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignPaymentTypeHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsProductHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsTransactionHelper;
@@ -127,7 +125,6 @@ import org.apache.fineract.integrationtests.client.feign.modules.LoanTestAccount
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestValidators;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
-import org.apache.fineract.integrationtests.common.PaymentTypeHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
 import org.apache.fineract.integrationtests.common.accounting.PeriodicAccrualAccountingHelper;
@@ -156,6 +153,7 @@ public abstract class FeignLoanTestBase extends FeignIntegrationTest implements 
     protected static FeignClientHelper clientHelper;
     protected static FeignChargesHelper chargesHelper;
     protected static FeignCodeHelper codeHelper;
+    protected static FeignPaymentTypeHelper paymentTypeHelper;
     protected static FeignGlobalConfigurationHelper globalConfigurationHelper;
     protected static FeignSchedulerHelper schedulerHelper;
     protected static FeignExternalEventHelper externalEventHelper;
@@ -175,6 +173,7 @@ public abstract class FeignLoanTestBase extends FeignIntegrationTest implements 
         clientHelper = new FeignClientHelper(client);
         chargesHelper = new FeignChargesHelper(client);
         codeHelper = new FeignCodeHelper(client);
+        paymentTypeHelper = new FeignPaymentTypeHelper(client);
         globalConfigurationHelper = new FeignGlobalConfigurationHelper(client);
         schedulerHelper = new FeignSchedulerHelper(client);
         externalEventHelper = new FeignExternalEventHelper(client);
@@ -221,6 +220,10 @@ public abstract class FeignLoanTestBase extends FeignIntegrationTest implements 
 
     protected GetLoanProductsProductIdResponse retrieveLoanProduct(Long productId) {
         return loanHelper.retrieveLoanProduct(productId);
+    }
+
+    protected GetLoanProductsProductIdResponse retrieveLoanProductWithTemplate(Long productId) {
+        return loanHelper.retrieveLoanProductWithTemplate(productId);
     }
 
     protected PutLoanProductsProductIdResponse updateLoanProduct(Long productId, PutLoanProductsProductIdRequest request) {
@@ -472,11 +475,11 @@ public abstract class FeignLoanTestBase extends FeignIntegrationTest implements 
         return loanHelper.addLoanCharge(loanId, request);
     }
 
-    protected PostChargesResponse createCharge(Double amount) {
+    protected ChargeCreateResponse createCharge(Double amount) {
         return chargesHelper.createCharge(ChargeRequestBuilders.loanSpecifiedDueDateFee(amount));
     }
 
-    protected PostChargesResponse createCharge(Double amount, String currencyCode) {
+    protected ChargeCreateResponse createCharge(Double amount, String currencyCode) {
         return chargesHelper.createCharge(ChargeRequestBuilders.loanSpecifiedDueDateFee(amount, currencyCode));
     }
 
@@ -1187,26 +1190,6 @@ public abstract class FeignLoanTestBase extends FeignIntegrationTest implements 
         return loanHelper.addChargesForLoan(loanId, request);
     }
 
-    protected Long addChargesForLoan(Integer loanId, String chargeJson) {
-        Gson gson = new Gson();
-        HashMap<String, Object> chargeMap = gson.fromJson(chargeJson, new TypeToken<HashMap<String, Object>>() {}.getType());
-        PostLoansLoanIdChargesRequest request = new PostLoansLoanIdChargesRequest();
-        if (chargeMap.get("chargeId") != null) {
-            request.chargeId(Long.parseLong(chargeMap.get("chargeId").toString()));
-        }
-        if (chargeMap.get("amount") != null) {
-            request.amount(Double.valueOf(chargeMap.get("amount").toString()));
-        }
-        if (chargeMap.get("dueDate") != null) {
-            request.dueDate(chargeMap.get("dueDate").toString());
-        }
-        if (chargeMap.get("externalId") != null) {
-            request.externalId(chargeMap.get("externalId").toString());
-        }
-        request.dateFormat("dd MMMM yyyy").locale("en");
-        return loanHelper.addChargesForLoan(loanId.longValue(), request).getResourceId();
-    }
-
     protected PostLoansLoanIdTransactionsResponse makeWriteoff(String loanExternalId, PostLoansLoanIdTransactionsRequest request) {
         return writeOffLoan(loanExternalId, request);
     }
@@ -1777,7 +1760,7 @@ public abstract class FeignLoanTestBase extends FeignIntegrationTest implements 
     }
 
     protected Long addCharge(Long loanId, boolean isPenalty, double amount, String dueDate) {
-        ChargeRequest chargeRequest = ChargeRequestBuilders.loanSpecifiedDueDateFee(amount);
+        ChargeCreateRequest chargeRequest = ChargeRequestBuilders.loanSpecifiedDueDateFee(amount);
         if (isPenalty) {
             chargeRequest.penalty(true);
         }
@@ -1876,7 +1859,7 @@ public abstract class FeignLoanTestBase extends FeignIntegrationTest implements 
     }
 
     protected Long getPaymentTypeId(int index) {
-        return PaymentTypeHelper.getAllPaymentTypes(false).get(index).getId();
+        return paymentTypeHelper.retrieveAllPaymentTypes(false).get(index).getId();
     }
 
     protected void reviewLoanTransactionRelations(Long loanId, Long transactionId, Integer expectedSize) {

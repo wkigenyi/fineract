@@ -39,10 +39,10 @@ import java.util.UUID;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.BatchRequest;
 import org.apache.fineract.client.models.BatchResponse;
+import org.apache.fineract.client.models.ChargeCreateResponse;
 import org.apache.fineract.client.models.GetLoansLoanIdLoanChargeData;
 import org.apache.fineract.client.models.GetLoansLoanIdResponse;
 import org.apache.fineract.client.models.GetLoansLoanIdTransactionsTransactionIdResponse;
-import org.apache.fineract.client.models.PostChargesResponse;
 import org.apache.fineract.client.models.PostClientsResponse;
 import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesRequest;
@@ -56,13 +56,13 @@ import org.apache.fineract.client.models.PostLoansResponse;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignBatchHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignCollateralHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.AmortizationType;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.DaysInMonthType;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.DaysInYearCustomStrategy;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.DaysInYearType;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.InterestCalculationPeriodType;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.RepaymentFrequencyType;
-import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
@@ -86,7 +86,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
 
     @BeforeAll
     public static void setupTestData() {
-        client = clientHelper.createClient(ClientHelper.defaultClientCreationRequest());
+        client = clientHelper.createClient(ClientRequestBuilders.defaultClient());
     }
 
     private Long commonLoanProductId() {
@@ -103,7 +103,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             double amount = 1000.0;
             String loanDisbursementDate = "1 January 2023";
 
-            Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+            Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
 
             LOG.info("------------------------------CREATING NEW LOAN PRODUCT ---------------------------------------");
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProductWithAdvancedPaymentAllocation()
@@ -161,7 +161,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             double amount = 1000.0;
             String loanDisbursementDate = "1 January 2023";
 
-            Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+            Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
 
             LOG.info("------------------------------CREATING NEW LOAN PRODUCT ---------------------------------------");
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProductWithAdvancedPaymentAllocation()
@@ -204,7 +204,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             double amount = 1000.0;
             String loanDisbursementDate = "1 January 2023";
 
-            Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+            Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
 
             LOG.info("------------------------------CREATING NEW LOAN PRODUCT ---------------------------------------");
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProductWithAdvancedPaymentAllocation()
@@ -251,7 +251,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             double amount = 1000.0;
             String loanDisbursementDate = "1 January 2023";
 
-            Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+            Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
 
             LOG.info("------------------------------CREATING NEW LOAN PRODUCT ---------------------------------------");
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProductWithAdvancedPaymentAllocation()
@@ -314,7 +314,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             double amount = 1000.0;
             String loanDisbursementDate = "1 January 2023";
 
-            Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+            Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
 
             LOG.info("------------------------------CREATING NEW LOAN PRODUCT ---------------------------------------");
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProductWithAdvancedPaymentAllocation()
@@ -770,9 +770,9 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
         final Long disburseLoanRequestId = approveLoanRequestId + 1;
         final Long interestPaymentWaiverRequestId = disburseLoanRequestId + 1;
 
-        final String applyAndApproveDate = dateTimeFormatter.format(LocalDate.now(Utils.getZoneIdOfTenant()).minusDays(10));
-        final String disburseDate = dateTimeFormatter.format(LocalDate.now(Utils.getZoneIdOfTenant()).minusDays(8));
-        final String waiverDate = dateTimeFormatter.format(LocalDate.now(Utils.getZoneIdOfTenant()));
+        final String applyAndApproveDate = dateTimeFormatter.format(Utils.getLocalDateOfTenant().minusDays(10));
+        final String disburseDate = dateTimeFormatter.format(Utils.getLocalDateOfTenant().minusDays(8));
+        final String waiverDate = dateTimeFormatter.format(Utils.getLocalDateOfTenant());
 
         // Create a createClient Request
         final BatchRequest br1 = new BatchRequest().requestId(createActiveClientRequestId).relativeUrl("v1/clients").method("POST")
@@ -1554,7 +1554,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             double amount = 1000.0;
             String loanDisbursementDate = "1 January 2023";
 
-            Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+            Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
 
             LOG.info("------------------------------CREATING NEW LOAN PRODUCT ---------------------------------------");
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProductWithAdvancedPaymentAllocation()
@@ -1592,7 +1592,6 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
 
     @Test
     public void testInterestPaymentWaiverBatchExternalIdOnChargedOffLoan() {
-        Long[] loanIdContainer = new Long[1];
         String[] loanExternalIdContainer = new String[1];
 
         runAt("01 January 2025", () -> {
@@ -1600,7 +1599,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             Long loanProductId = createLoanProduct(loanProductRequest);
             assertNotNull(loanProductId);
 
-            PostClientsResponse clientResponse = clientHelper.createClient(ClientHelper.defaultClientCreationRequest());
+            PostClientsResponse clientResponse = clientHelper.createClient(ClientRequestBuilders.defaultClient());
             Long clientId = clientResponse.getClientId();
             assertNotNull(clientId);
 
@@ -1616,11 +1615,9 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             Long chargeOffTransactionId = chargeOffLoan(createdLoanId, "15 June 2022");
             assertNotNull(chargeOffTransactionId);
 
-            loanIdContainer[0] = createdLoanId;
             loanExternalIdContainer[0] = loanExternalId;
         });
 
-        Long loanId = loanIdContainer[0];
         String loanExternalId = loanExternalIdContainer[0];
 
         runAt("01 January 2025", () -> {
@@ -1696,7 +1693,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             Long loanProductId = createLoanProduct(loanProductRequest);
             assertNotNull(loanProductId);
 
-            PostClientsResponse clientResponse = clientHelper.createClient(ClientHelper.defaultClientCreationRequest());
+            PostClientsResponse clientResponse = clientHelper.createClient(ClientRequestBuilders.defaultClient());
             Long clientId = clientResponse.getClientId();
             assertNotNull(clientId);
 
@@ -1779,7 +1776,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             Long loanProductId = createLoanProduct(loanProductRequest);
             assertNotNull(loanProductId);
 
-            PostClientsResponse clientResponse = clientHelper.createClient(ClientHelper.defaultClientCreationRequest());
+            PostClientsResponse clientResponse = clientHelper.createClient(ClientRequestBuilders.defaultClient());
             Long clientId = clientResponse.getClientId();
             assertNotNull(clientId);
 
@@ -1883,7 +1880,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
             Long loanProductId = createLoanProduct(loanProductRequest);
             assertNotNull(loanProductId);
 
-            PostClientsResponse clientResponse = clientHelper.createClient(ClientHelper.defaultClientCreationRequest());
+            PostClientsResponse clientResponse = clientHelper.createClient(ClientRequestBuilders.defaultClient());
             Long clientId = clientResponse.getClientId();
             assertNotNull(clientId);
 
@@ -1999,7 +1996,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
     }
 
     private void chargeFee(Long loanId, Double amount, String dueDate) {
-        PostChargesResponse feeCharge = chargesHelper.createLoanSpecifiedDueDateCharge(9.0);
+        ChargeCreateResponse feeCharge = chargesHelper.createLoanSpecifiedDueDateCharge(9.0);
         PostLoansLoanIdChargesResponse feeLoanChargeResult = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest()
                 .chargeId(feeCharge.getResourceId()).dateFormat(DATETIME_PATTERN).locale("en").amount(amount).dueDate(dueDate));
         assertNotNull(feeLoanChargeResult);
@@ -2007,7 +2004,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
     }
 
     private void chargePenalty(Long loanId, Double amount, String dueDate) {
-        PostChargesResponse penaltyCharge = chargesHelper.createLoanSpecifiedDueDatePenalty(10.0);
+        ChargeCreateResponse penaltyCharge = chargesHelper.createLoanSpecifiedDueDatePenalty(10.0);
         PostLoansLoanIdChargesResponse penaltyLoanChargeResult = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest()
                 .chargeId(penaltyCharge.getResourceId()).dateFormat(DATETIME_PATTERN).locale("en").amount(amount).dueDate(dueDate));
         assertNotNull(penaltyLoanChargeResult);
@@ -2017,7 +2014,7 @@ public class LoanTransactionInterestPaymentWaiverTest extends FeignLoanTestBase 
     private Long createLoanProductAccountingAccuralPeriodicWithInterest() {
         LOG.info("------------------------------CREATING NEW LOAN PRODUCT ---------------------------------------");
         String name = Utils.uniqueRandomStringGenerator("LOAN_PRODUCT_", 6);
-        String shortName = Utils.uniqueRandomStringGenerator("", 4);
+        String shortName = Utils.uniqueRandomStringGenerator("", 8);
         return createLoanProduct(new PostLoanProductsRequest().name(name).shortName(shortName).description("Test loan description")
                 .currencyCode("USD").digitsAfterDecimal(2).daysInYearType(1).daysInMonthType(1).interestRecalculationCompoundingMethod(0)
                 .recalculationRestFrequencyType(1).rescheduleStrategyMethod(1).recalculationRestFrequencyInterval(0)

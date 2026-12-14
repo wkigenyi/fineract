@@ -67,8 +67,8 @@ import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationC
 import org.apache.fineract.infrastructure.event.external.data.ExternalEventResponse;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignOfficeHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignReportHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData;
-import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
@@ -86,7 +86,6 @@ public class InitiateExternalAssetOwnerTransferTest extends ExternalAssetOwnerTr
     private static final String LOAN_OWNERSHIP_TRANSFER_EVENT = "LoanOwnershipTransferBusinessEvent";
     private static final String TRANSACTION_SUMMARY_REPORT = "Transaction Summary Report with Asset Owner";
     private static final String SALE_COMMAND = "sale";
-    private static final String BUYBACK_COMMAND = "buyback";
 
     private static final String LOAN_SUBMITTED_ON_DATE = "02 March 2020";
     private static final String PENALTY_AMOUNT = "10";
@@ -1295,7 +1294,7 @@ public class InitiateExternalAssetOwnerTransferTest extends ExternalAssetOwnerTr
     }
 
     private Long createClientInOffice(Long officeId) {
-        return clientHelper.createClient(ClientHelper.defaultClientCreationRequest().officeId(officeId).activationDate("01 January 2020"))
+        return clientHelper.createClient(ClientRequestBuilders.defaultClient().officeId(officeId).activationDate("01 January 2020"))
                 .getClientId();
     }
 
@@ -1335,18 +1334,6 @@ public class InitiateExternalAssetOwnerTransferTest extends ExternalAssetOwnerTr
     private void assertNotReversed(Object reversed) {
         boolean notReversed = reversed instanceof Number number ? number.intValue() == 0 : Boolean.FALSE.equals(reversed);
         assertTrue(notReversed, "Expected a non-reversed transaction, but the report reported reversed=" + reversed);
-    }
-
-    private PostInitiateTransferResponse createBuybackTransfer(Long loanId, String settlementDate) {
-        return createBuybackTransfer(loanId, settlementDate, UUID.randomUUID().toString());
-    }
-
-    private PostInitiateTransferResponse createBuybackTransfer(Long loanId, String settlementDate, String transferExternalId) {
-        PostInitiateTransferResponse buybackResponse = EXTERNAL_ASSET_OWNER_HELPER.initiateTransferByLoanId(loanId, BUYBACK_COMMAND,
-                new ExternalAssetOwnerRequest().settlementDate(settlementDate).dateFormat(DATE_FORMAT_ISO).locale(LoanTestData.LOCALE)
-                        .transferExternalId(transferExternalId));
-        assertEquals(transferExternalId, buybackResponse.getResourceExternalId());
-        return buybackResponse;
     }
 
     private void getAndValidateThereIsNoActiveMapping(Long loanId) {

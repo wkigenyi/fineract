@@ -150,9 +150,11 @@ public final class CommandWrapperConstants {
     public static final String ACTION_CONTRACT_TERMINATION_UNDO = "CONTRACT_TERMINATION_UNDO";
     public static final String ACTION_LOAN_WITHDRAWAL = "LOAN_WITHDRAWAL";
     public static final String ACTION_LOAN_WITHDRAWAL_UNDO = "LOAN_WITHDRAWAL_UNDO";
+    public static final String ACTION_RECALCULATE = "RECALCULATE";
     public static final String ACTION_BUYDOWNFEE = "BUYDOWNFEE";
     public static final String ACTION_UPDATE_APPROVED_AMOUNT = "UPDATE_APPROVED_AMOUNT";
     public static final String ACTION_MANUAL_INTEREST_REFUND_TRANSACTION = "MANUAL_INTEREST_REFUND_TRANSACTION";
+    public static final String ACTION_MANUAL_FEE_REFUND_TRANSACTION = "MANUAL_FEE_REFUND_TRANSACTION";
     public static final String ACTION_ATTACH = "ATTACH";
     public static final String ACTION_DETACH = "DETACH";
     public static final String ACTION_FORCE_WITHDRAWAL = "FORCE_WITHDRAWAL";
@@ -168,7 +170,6 @@ public final class CommandWrapperConstants {
     public static final String ENTITY_CREDITREPORT = "CREDITREPORT";
     public static final String ENTITY_CREDITBUREAU_CONFIGURATION = "CREDITBUREAU_CONFIGURATION";
     public static final String ENTITY_ADDRESS = "ADDRESS";
-    public static final String ENTITY_FAMILYMEMBERS = "FAMILYMEMBERS";
     public static final String ENTITY_CONFIGURATION = "CONFIGURATION";
     public static final String ENTITY_PERMISSION = "PERMISSION";
     public static final String ENTITY_ROLE = "ROLE";
@@ -196,7 +197,6 @@ public final class CommandWrapperConstants {
     public static final String ENTITY_DISBURSEMENTDETAIL = "DISBURSEMENTDETAIL";
     public static final String ENTITY_GLIMLOAN = "GLIMLOAN";
     public static final String ENTITY_CODEVALUE = "CODEVALUE";
-    public static final String ENTITY_GLCLOSURE = "GLCLOSURE";
     public static final String ENTITY_PERIODICACCRUALACCOUNTING = "PERIODICACCRUALACCOUNTING";
     public static final String ENTITY_GLACCOUNT = "GLACCOUNT";
     public static final String ENTITY_JOURNALENTRY = "JOURNALENTRY";
@@ -250,6 +250,7 @@ public final class CommandWrapperConstants {
     public static final String ENTITY_BATCH_BUSINESS_STEP = "BATCH_BUSINESS_STEP";
     public static final String ENTITY_INLINE_JOB = "INLINE_JOB";
     public static final String ENTITY_EXTERNAL_ASSET_OWNER_LOAN_PRODUCT_ATTRIBUTE = "EXTERNAL_ASSET_OWNER_LOAN_PRODUCT_ATTRIBUTE";
+    public static final String ENTITY_EXTERNAL_ASSET_OWNER_LOAN_ATTRIBUTE = "EXTERNAL_ASSET_OWNER_LOAN_ATTRIBUTE";
     public static final String ENTITY_EXTERNAL_ASSET_OWNER = "EXTERNAL_ASSET_OWNER";
     public static final String ENTITY_ASSET_OWNER_TRANSACTION = "ASSET_OWNER_TRANSACTION";
     public static final String ENTITY_DELINQUENCY_ACTION = "DELINQUENCY_ACTION";

@@ -77,6 +77,8 @@ public interface AccountingProcessorHelper {
             Integer accountTypeToBeCredited, Long savingsProductId, Long paymentTypeId, Long loanId, String transactionId,
             LocalDate transactionDate, BigDecimal amount, Boolean isReversal);
 
+    void createJournalEntriesForReversedSavingsTransaction(String transactionId, LocalDate transactionDate);
+
     void createJournalEntriesForLoan(Office office, String currencyCode, Integer accountTypeToBeDebited, Integer accountTypeToBeCredited,
             Long loanProductId, Long paymentTypeId, Long loanId, String transactionId, LocalDate transactionDate, BigDecimal amount);
 
@@ -150,11 +152,22 @@ public interface AccountingProcessorHelper {
             Long paymentTypeId, Long loanId, String transactionId, LocalDate transactionDate, BigDecimal totalAmount, Boolean isReversal,
             List<ChargePaymentDTO> chargePaymentDTOs);
 
+    void createCashBasedJournalEntriesAndReversalsForSavingsCharges(Office office, String currencyCode,
+            CashAccountsForSavings accountTypeToBeDebited, CashAccountsForSavings accountTypeToBeCredited, Long savingsProductId,
+            Long paymentTypeId, Long savingsId, String transactionId, LocalDate transactionDate, BigDecimal totalAmount, Boolean isReversal,
+            List<ChargePaymentDTO> chargePaymentDTOs, List<TaxPaymentDTO> taxPayments);
+
     void createAccrualBasedJournalEntriesAndReversalsForSavingsCharges(Office office, String currencyCode,
             AccountingConstants.AccrualAccountsForSavings accountTypeToBeDebited,
             AccountingConstants.AccrualAccountsForSavings accountTypeToBeCredited, Long savingsProductId, Long paymentTypeId, Long loanId,
             String transactionId, LocalDate transactionDate, BigDecimal totalAmount, Boolean isReversal,
             List<ChargePaymentDTO> chargePaymentDTOs);
+
+    void createAccrualBasedJournalEntriesAndReversalsForSavingsCharges(Office office, String currencyCode,
+            AccountingConstants.AccrualAccountsForSavings accountTypeToBeDebited,
+            AccountingConstants.AccrualAccountsForSavings accountTypeToBeCredited, Long savingsProductId, Long paymentTypeId,
+            Long savingsId, String transactionId, LocalDate transactionDate, BigDecimal totalAmount, Boolean isReversal,
+            List<ChargePaymentDTO> chargePaymentDTOs, List<TaxPaymentDTO> taxPayments);
 
     Office getOfficeById(long officeId);
 
@@ -207,7 +220,7 @@ public interface AccountingProcessorHelper {
             LocalDate transactionDate, Boolean isReversal, List<ClientChargePaymentDTO> clientChargePaymentDTOs);
 
     void createDebitJournalEntryOrReversalForClientChargePayments(Office office, String currencyCode, Long clientId, Long transactionId,
-            LocalDate transactionDate, BigDecimal amount, Boolean isReversal);
+            LocalDate transactionDate, BigDecimal amount, Boolean isReversal, boolean savingsFunded);
 
     Integer getValueForFeeOrPenaltyIncomeAccount(String chargeRefundChargeType);
 

@@ -42,7 +42,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
 import org.apache.fineract.client.models.BusinessDateUpdateRequest;
-import org.apache.fineract.client.models.ChargeRequest;
+import org.apache.fineract.client.models.ChargeCreateRequest;
 import org.apache.fineract.client.models.GetHolidaysResponse;
 import org.apache.fineract.client.models.GetJobsResponse;
 import org.apache.fineract.client.models.GetJournalEntriesTransactionIdResponse;
@@ -52,6 +52,8 @@ import org.apache.fineract.client.models.GetLoansLoanIdStatus;
 import org.apache.fineract.client.models.GetLoansLoanIdSummary;
 import org.apache.fineract.client.models.GetStandingInstructionHistoryPageItemsResponse;
 import org.apache.fineract.client.models.GetStandingInstructionsStandingInstructionIdResponse;
+import org.apache.fineract.client.models.JobDetailHistoryDataSwagger;
+import org.apache.fineract.client.models.JobUpdateRequest;
 import org.apache.fineract.client.models.JournalEntryTransactionItem;
 import org.apache.fineract.client.models.PostFixedDepositAccountsRequest;
 import org.apache.fineract.client.models.PostFixedDepositProductsRequest;
@@ -64,7 +66,6 @@ import org.apache.fineract.client.models.PostLoansRequestCollateralData;
 import org.apache.fineract.client.models.PostSavingsAccountsSavingsAccountIdChargesRequest;
 import org.apache.fineract.client.models.PostSavingsProductsRequest;
 import org.apache.fineract.client.models.PutGlobalConfigurationsRequest;
-import org.apache.fineract.client.models.PutJobsJobIDRequest;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
@@ -75,6 +76,7 @@ import org.apache.fineract.integrationtests.client.feign.helpers.FeignFixedDepos
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsChargeHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsProductHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsTransactionHelper;
 import org.apache.fineract.integrationtests.client.feign.modules.ChargeRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.DepositRequestBuilders;
@@ -108,8 +110,8 @@ import org.junit.jupiter.api.TestMethodOrder;
 @TestMethodOrder(MethodName.class)
 public class SchedulerJobsTestResults extends FeignLoanTestBase {
 
-    private static final String FROM_ACCOUNT_TYPE_SAVINGS = "2";
-    private static final String TO_ACCOUNT_TYPE_SAVINGS = "2";
+    private static final Integer FROM_ACCOUNT_TYPE_SAVINGS = 2;
+    private static final Integer TO_ACCOUNT_TYPE_SAVINGS = 2;
     private static final String DATE_OF_JOINING = "01 January 2011";
     private static final String TRANSACTION_DATE = "01 March 2013";
     public static final String LOAN_APPROVAL_DATE = "01 March 2013";
@@ -124,8 +126,8 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
     private static final String LOAN_MAX_OUTSTANDING_BALANCE = "36000";
     private static final double CHARGE_AMOUNT = 100;
     private static final String FEE_ON_MONTH_DAY = "04 March";
-    private static final String FEE_FREQUENCY_MONTHS = "2";
-    private static final String FEE_INTERVAL = "2";
+    private static final int FEE_FREQUENCY_MONTHS = 2;
+    private static final int FEE_INTERVAL = 2;
 
     private TimeZone systemTimeZone;
     private DateTimeFormatter dateFormatter = new DateTimeFormatterBuilder().appendPattern("dd MMMM yyyy").toFormatter();
@@ -264,7 +266,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         SchedulerJobHelper.executeAndAwaitJob(JobName);
         final BigDecimal balanceAfter = savingsHelper.getSavingsSummary(savingsId).getAccountBalance();
 
-        final BigDecimal chargeAmount = BigDecimal.valueOf(chargesHelper.getCharge(specifiedDueDateChargeId).getAmount());
+        final BigDecimal chargeAmount = chargesHelper.getCharge(specifiedDueDateChargeId).getAmount();
 
         final BigDecimal balance = balanceBefore.subtract(chargeAmount);
 
@@ -389,7 +391,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         holidayId = HolidayHelper.activateHolidays(holidayId);
         Assertions.assertNotNull(holidayId);
 
-        GetHolidaysResponse holidayData = HolidayHelper.getHolidayById(holidayId);
+        HolidayHelper.getHolidayById(holidayId);
 
         List<GetLoansLoanIdRepaymentPeriod> periods = loanDetails.getRepaymentSchedule().getPeriods();
         String JobName = "Apply Holidays To Loans";
@@ -460,43 +462,74 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
     }
 
     @Test
-    public void testApplyDueFeeChargesForSavingsJobOutcome() throws InterruptedException {
-        final Long clientID = clientHelper.createClient();
-        Assertions.assertNotNull(clientID);
+    public void testApplyDueFeeChargesForSavingsJobOutcome() {
+        try {
+            globalConfigurationHelper.updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_BUSINESS_DATE,
+                    new PutGlobalConfigurationsRequest().enabled(true));
+            BusinessDateHelper.updateBusinessDate(BusinessDateType.BUSINESS_DATE, LocalDate.of(2013, 3, 25));
+            final Long clientID = clientHelper.createClient();
+            final Long partiallyFundedProductID = createSavingsProduct("250");
+            final Long fundedProductID = createSavingsProduct(MINIMUM_OPENING_BALANCE);
+            final Long partiallyFundedSavingsId = savingsHelper
+                    .submitApplication(clientID, partiallyFundedProductID, SAVINGS_SUBMITTED_DATE).getSavingsId();
+            final Long fundedSavingsId = savingsHelper.submitApplication(clientID, fundedProductID, SAVINGS_SUBMITTED_DATE).getSavingsId();
 
-        final Long savingsProductID = createSavingsProduct(MINIMUM_OPENING_BALANCE);
-        Assertions.assertNotNull(savingsProductID);
+            final Long weeklyChargeDefinitionId = chargesHelper.createCharge(SavingsRequestBuilders.savingsWeeklyFeeCharge())
+                    .getResourceId();
+            final Long specifiedDueDateChargeDefinitionId = chargesHelper
+                    .createCharge(SavingsRequestBuilders.savingsSpecifiedDueDateCharge()).getResourceId();
+            final Long recurringChargeId = savingsChargeHelper
+                    .addChargeToSavings(partiallyFundedSavingsId, savingsChargeWithDueDate(weeklyChargeDefinitionId)).getResourceId();
+            final Long fundedChargeId = savingsChargeHelper
+                    .addChargeToSavings(fundedSavingsId, savingsChargeWithDueDate(specifiedDueDateChargeDefinitionId)).getResourceId();
 
-        final Long savingsId = savingsHelper.submitApplication(clientID, savingsProductID, SAVINGS_SUBMITTED_DATE).getSavingsId();
-        Assertions.assertNotNull(savingsProductID);
+            savingsHelper.approveSavings(partiallyFundedSavingsId, SAVINGS_APPROVED_DATE);
+            savingsHelper.approveSavings(fundedSavingsId, SAVINGS_APPROVED_DATE);
+            savingsHelper.activateSavings(partiallyFundedSavingsId, SAVINGS_ACTIVATED_DATE);
+            savingsHelper.activateSavings(fundedSavingsId, SAVINGS_ACTIVATED_DATE);
 
-        SavingsTestValidators.verifySavingsIsPending(savingsHelper.getSavingsStatus(savingsId));
+            LocalDate expectedRecurringDueDate = savingsHelper.getSavingsAccountCharges(partiallyFundedSavingsId).stream()
+                    .filter(charge -> recurringChargeId.equals(charge.getId())).findFirst().orElseThrow().getDueDate().plusWeeks(2);
+            int partialTransactionsBefore = savingsHelper.getSavingsDetails(partiallyFundedSavingsId, "transactions").getTransactions()
+                    .size();
+            int fundedTransactionsBefore = savingsHelper.getSavingsDetails(fundedSavingsId, "transactions").getTransactions().size();
 
-        final Long specifiedDueDateChargeId = chargesHelper.createCharge(SavingsRequestBuilders.savingsSpecifiedDueDateCharge())
-                .getResourceId();
-        Assertions.assertNotNull(specifiedDueDateChargeId);
+            String jobName = "Pay Due Savings Charges";
+            JobDetailHistoryDataSwagger firstRun = SchedulerJobHelper.executeAndAwaitJobWithResult(jobName);
 
-        savingsChargeHelper.addChargeToSavings(savingsId, savingsChargeWithDueDate(specifiedDueDateChargeId));
-        Assertions.assertEquals(1, savingsHelper.getSavingsCharges(savingsId).size());
+            Assertions.assertEquals("success", firstRun.getStatus());
 
-        savingsHelper.approveSavings(savingsId, SAVINGS_APPROVED_DATE);
-        SavingsTestValidators.verifySavingsIsApproved(savingsHelper.getSavingsStatus(savingsId));
+            var recurringChargeAfter = savingsHelper.getSavingsAccountCharges(partiallyFundedSavingsId).stream()
+                    .filter(charge -> recurringChargeId.equals(charge.getId())).findFirst().orElseThrow();
+            var fundedChargeAfter = savingsHelper.getSavingsAccountCharges(fundedSavingsId).stream()
+                    .filter(charge -> fundedChargeId.equals(charge.getId())).findFirst().orElseThrow();
+            int partialTransactionsAfter = savingsHelper.getSavingsDetails(partiallyFundedSavingsId, "transactions").getTransactions()
+                    .size();
+            int fundedTransactionsAfter = savingsHelper.getSavingsDetails(fundedSavingsId, "transactions").getTransactions().size();
 
-        savingsHelper.activateSavings(savingsId, SAVINGS_ACTIVATED_DATE);
-        SavingsTestValidators.verifySavingsIsActive(savingsHelper.getSavingsStatus(savingsId));
+            assertThat(savingsHelper.getSavingsSummary(partiallyFundedSavingsId).getAccountBalance()).isEqualByComparingTo("50");
+            assertThat(recurringChargeAfter.getAmountPaid()).isEqualByComparingTo("200");
+            assertThat(recurringChargeAfter.getAmountOutstanding()).isEqualByComparingTo("100");
+            Assertions.assertEquals(expectedRecurringDueDate, recurringChargeAfter.getDueDate());
+            Assertions.assertEquals(partialTransactionsBefore + 2, partialTransactionsAfter);
 
-        BigDecimal balanceBefore = savingsHelper.getSavingsSummary(savingsId).getAccountBalance();
+            assertThat(savingsHelper.getSavingsSummary(fundedSavingsId).getAccountBalance()).isEqualByComparingTo("900");
+            assertThat(fundedChargeAfter.getAmountPaid()).isEqualByComparingTo("100");
+            assertThat(fundedChargeAfter.getAmountOutstanding()).isEqualByComparingTo("0");
+            Assertions.assertEquals(fundedTransactionsBefore + 1, fundedTransactionsAfter);
 
-        String JobName = "Pay Due Savings Charges";
+            JobDetailHistoryDataSwagger secondRun = SchedulerJobHelper.executeAndAwaitJobWithResult(jobName);
 
-        SchedulerJobHelper.executeAndAwaitJob(JobName);
-        BigDecimal balanceAfter = savingsHelper.getSavingsSummary(savingsId).getAccountBalance();
-
-        final BigDecimal chargeAmount = BigDecimal.valueOf(chargesHelper.getCharge(specifiedDueDateChargeId).getAmount());
-
-        final BigDecimal balance = balanceBefore.subtract(chargeAmount);
-
-        assertAmount(balance, balanceAfter, "Verifying the Balance after running Pay due Savings Charges");
+            Assertions.assertEquals("success", secondRun.getStatus());
+            assertThat(savingsHelper.getSavingsSummary(partiallyFundedSavingsId).getAccountBalance()).isEqualByComparingTo("50");
+            Assertions.assertEquals(partialTransactionsAfter,
+                    savingsHelper.getSavingsDetails(partiallyFundedSavingsId, "transactions").getTransactions().size());
+            Assertions.assertEquals(fundedTransactionsAfter,
+                    savingsHelper.getSavingsDetails(fundedSavingsId, "transactions").getTransactions().size());
+        } finally {
+            globalConfigurationHelper.updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_BUSINESS_DATE,
+                    new PutGlobalConfigurationsRequest().enabled(false));
+        }
     }
 
     @Test
@@ -513,7 +546,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
                 liabilityAccount, incomeAccount, expenseAccount)).getResourceId();
 
         final Long clientID = clientHelper.createClient(DATE_OF_JOINING);
-        final Long savingsID = applyApproveAndActivateSavings(clientID, savingsProductID);
+        applyApproveAndActivateSavings(clientID, savingsProductID);
 
         // Checking initial Account entries.
         journalHelper.checkJournalEntryForAssetAccount(assetAccount, TRANSACTION_DATE,
@@ -571,7 +604,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
 
         // Create the LocalDate with the Zone used by default
-        final LocalDate localDate = LocalDate.now(this.systemTimeZone.toZoneId());
+        final LocalDate localDate = Utils.getLocalDateOfTenant();
         ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
         // When the Stanging Instruction will be applied
         final String MONTH_DAY = monthDayFormat.format(currentDate.toLocalDate());
@@ -596,8 +629,8 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
 
         BigDecimal toSavingsBalanceBefore = savingsHelper.getSavingsSummary(toSavingsId).getAccountBalance();
 
-        Integer standingInstructionId = standingInstructionsHelper.createStandingInstruction(clientID.toString(), fromSavingsId.toString(),
-                toSavingsId.toString(), FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, VALID_FROM, VALID_TO, MONTH_DAY);
+        Long standingInstructionId = standingInstructionsHelper.createStandingInstruction(clientID, fromSavingsId, toSavingsId,
+                FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, VALID_FROM, VALID_TO, MONTH_DAY);
         Assertions.assertNotNull(standingInstructionId);
 
         String JobName = "Execute Standing Instruction";
@@ -628,6 +661,276 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
                 "Verifying transferred amount and logged transaction amounts");
     }
 
+    // FINERACT-2672: one failing standing instruction (insufficient funds) must NOT revert its successful siblings or
+    // erase their history. Before the fix the whole batch ran in one transaction, so a single failure marked it
+    // rollback-only and reverted every successful transfer + all history rows.
+    @Test
+    public void testStandingInstructionsJobIsolatesFailureAndPersistsSuccesses() throws InterruptedException {
+        final StandingInstructionsHelper standingInstructionsHelper = new StandingInstructionsHelper();
+        final FeignSavingsTransactionHelper savingsTransactionHelper = new FeignSavingsTransactionHelper(fineractClient());
+
+        final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.US);
+        final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
+        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
+        final String today = dateFormat.format(currentDate.toLocalDate());
+        final String monthDay = monthDayFormat.format(currentDate.toLocalDate());
+        currentDate = currentDate.minus(Duration.ofDays(7));
+        final String validFrom = dateFormat.format(currentDate);
+        currentDate = currentDate.plus(1, ChronoUnit.YEARS);
+        final String validTo = dateFormat.format(currentDate);
+
+        final Long clientId = clientHelper.createClient();
+        final Long savingsProductId = createSavingsProduct(MINIMUM_OPENING_BALANCE);
+
+        final Long fundedSource = applyApproveAndActivateSavings(clientId, savingsProductId);
+        final Long shortSource = applyApproveAndActivateSavings(clientId, savingsProductId);
+        final Long destination = applyApproveAndActivateSavings(clientId, savingsProductId);
+
+        // The standing-instruction amount is 500 and the opening balance is 1000; drain the second source below 500 so
+        // its instruction fails on insufficient funds while the first still has enough to succeed.
+        savingsTransactionHelper.withdraw(shortSource, "600", today);
+
+        final BigDecimal fundedSourceBefore = savingsHelper.getSavingsSummary(fundedSource).getAccountBalance();
+        final BigDecimal shortSourceBefore = savingsHelper.getSavingsSummary(shortSource).getAccountBalance();
+        final BigDecimal destinationBefore = savingsHelper.getSavingsSummary(destination).getAccountBalance();
+
+        final Long instructionFunded = standingInstructionsHelper.createStandingInstruction(clientId, fundedSource, destination,
+                FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay);
+        final Long instructionShort = standingInstructionsHelper.createStandingInstruction(clientId, shortSource, destination,
+                FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay);
+        Assertions.assertNotNull(instructionFunded);
+        Assertions.assertNotNull(instructionShort);
+
+        try {
+            // The job must complete even though one instruction fails (before the fix it threw JobExecutionException
+            // and
+            // rolled the whole run back).
+            SchedulerJobHelper.executeAndAwaitJob("Execute Standing Instruction");
+
+            final BigDecimal amount = new BigDecimal("500");
+            // The funded instruction's transfer persisted despite the sibling failing.
+            assertAmount(fundedSourceBefore.subtract(amount), savingsHelper.getSavingsSummary(fundedSource).getAccountBalance(),
+                    "Funded source must be debited (its transfer must not be reverted by the failing sibling)");
+            assertAmount(destinationBefore.add(amount), savingsHelper.getSavingsSummary(destination).getAccountBalance(),
+                    "Destination must be credited exactly once, by the funded instruction only");
+            // The failing instruction's transfer rolled back in isolation, so its source is unchanged.
+            assertAmount(shortSourceBefore, savingsHelper.getSavingsSummary(shortSource).getAccountBalance(),
+                    "Under-funded source must be unchanged (its transfer rolled back)");
+
+            final Integer fromAccountType = PortfolioAccountType.SAVINGS.getValue();
+            final Integer transferType = AccountTransferType.ACCOUNT_TRANSFER.getValue();
+
+            final Set<GetStandingInstructionHistoryPageItemsResponse> fundedHistory = standingInstructionsHelper
+                    .getStandingInstructionHistory(fundedSource.intValue(), fromAccountType, clientId.intValue(), transferType);
+            Assertions.assertEquals(1, fundedHistory.size(), "Funded instruction must have one history row");
+            Assertions.assertEquals("success", fundedHistory.iterator().next().getStatus(),
+                    "Funded instruction must be recorded as success");
+
+            // Before the fix this row was rolled back with the run (0 rows); it must now survive as a durable failure
+            // record.
+            final Set<GetStandingInstructionHistoryPageItemsResponse> shortHistory = standingInstructionsHelper
+                    .getStandingInstructionHistory(shortSource.intValue(), fromAccountType, clientId.intValue(), transferType);
+            Assertions.assertEquals(1, shortHistory.size(), "Failing instruction must leave one durable history row");
+            Assertions.assertEquals("failed", shortHistory.iterator().next().getStatus(), "Failing instruction must be recorded as failed");
+        } finally {
+            // An active instruction with no balance behind it would keep recording failures in later runs against this
+            // database.
+            standingInstructionsHelper.deleteStandingInstruction(instructionFunded.longValue());
+            standingInstructionsHelper.deleteStandingInstruction(instructionShort.longValue());
+        }
+    }
+
+    // FINERACT-2672: the job across several partitions and pages. The test stacks run it with
+    // EXECUTE_STANDING_INSTRUCTIONS_PARTITION_SIZE=1 and CHUNK_SIZE=2 (docker-compose-*-test.yml), so every source
+    // account is a partition of its own, a source with three instructions is read in two pages, and a source whose
+    // second instruction cannot be paid fails a chunk that also holds one that can. The assertions hold for any sizes.
+    @Test
+    public void testStandingInstructionsJobAcrossPartitionsAndPages() throws InterruptedException {
+        final StandingInstructionsHelper standingInstructionsHelper = new StandingInstructionsHelper();
+        final FeignSavingsTransactionHelper savingsTransactionHelper = new FeignSavingsTransactionHelper(fineractClient());
+
+        final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.US);
+        final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
+        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
+        final String today = dateFormat.format(currentDate.toLocalDate());
+        final String monthDay = monthDayFormat.format(currentDate.toLocalDate());
+        currentDate = currentDate.minus(Duration.ofDays(7));
+        final String validFrom = dateFormat.format(currentDate);
+        currentDate = currentDate.plus(1, ChronoUnit.YEARS);
+        final String validTo = dateFormat.format(currentDate);
+
+        final Long clientId = clientHelper.createClient();
+        final Long savingsProductId = createSavingsProduct(MINIMUM_OPENING_BALANCE);
+
+        final Long threeInstructionSource = applyApproveAndActivateSavings(clientId, savingsProductId);
+        final Long partlyShortSource = applyApproveAndActivateSavings(clientId, savingsProductId);
+        final Long fundedSource = applyApproveAndActivateSavings(clientId, savingsProductId);
+        final Long destination = applyApproveAndActivateSavings(clientId, savingsProductId);
+
+        // Leave 400 on this source: its first instruction (300) can be paid, its second (200) then cannot.
+        savingsTransactionHelper.withdraw(partlyShortSource, "600", today);
+
+        final BigDecimal threeInstructionSourceBefore = savingsHelper.getSavingsSummary(threeInstructionSource).getAccountBalance();
+        final BigDecimal partlyShortSourceBefore = savingsHelper.getSavingsSummary(partlyShortSource).getAccountBalance();
+        final BigDecimal fundedSourceBefore = savingsHelper.getSavingsSummary(fundedSource).getAccountBalance();
+        final BigDecimal destinationBefore = savingsHelper.getSavingsSummary(destination).getAccountBalance();
+
+        final List<Long> instructions = new ArrayList<>();
+        try {
+            for (int i = 0; i < 3; i++) {
+                instructions.add(standingInstructionsHelper.createStandingInstruction(clientId, threeInstructionSource, destination,
+                        FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay, new BigDecimal("100"), false));
+            }
+            instructions.add(standingInstructionsHelper.createStandingInstruction(clientId, partlyShortSource, destination,
+                    FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay, new BigDecimal("300"), false));
+            instructions.add(standingInstructionsHelper.createStandingInstruction(clientId, partlyShortSource, destination,
+                    FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay, new BigDecimal("200"), false));
+            instructions.add(standingInstructionsHelper.createStandingInstruction(clientId, fundedSource, destination,
+                    FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay, new BigDecimal("250"), false));
+            instructions.forEach(Assertions::assertNotNull);
+
+            SchedulerJobHelper.executeAndAwaitJob("Execute Standing Instruction");
+
+            assertAmount(threeInstructionSourceBefore.subtract(new BigDecimal("300")),
+                    savingsHelper.getSavingsSummary(threeInstructionSource).getAccountBalance(),
+                    "All three instructions of one source must run, across both pages of its partition");
+            assertAmount(partlyShortSourceBefore.subtract(new BigDecimal("300")),
+                    savingsHelper.getSavingsSummary(partlyShortSource).getAccountBalance(),
+                    "The instruction that could be paid must persist although the one after it in the same chunk failed");
+            assertAmount(fundedSourceBefore.subtract(new BigDecimal("250")),
+                    savingsHelper.getSavingsSummary(fundedSource).getAccountBalance(),
+                    "A partition of its own must run regardless of the failure in another partition");
+            assertAmount(destinationBefore.add(new BigDecimal("850")), savingsHelper.getSavingsSummary(destination).getAccountBalance(),
+                    "The destination must be credited once by every instruction that was paid, and by nothing else");
+
+            Assertions.assertEquals(List.of("success", "success", "success"),
+                    historyStatuses(standingInstructionsHelper, threeInstructionSource, clientId),
+                    "Each of the three instructions must have exactly one history row");
+            Assertions.assertEquals(List.of("failed", "success"), historyStatuses(standingInstructionsHelper, partlyShortSource, clientId),
+                    "The chunk replay must leave one success and one durable failure");
+            Assertions.assertEquals(List.of("success"), historyStatuses(standingInstructionsHelper, fundedSource, clientId),
+                    "The funded source's instruction must have one success row");
+        } finally {
+            // Active instructions would keep running, and failing, in later runs against this database.
+            instructions.stream().filter(Objects::nonNull)
+                    .forEach(id -> standingInstructionsHelper.deleteStandingInstruction(id.longValue()));
+        }
+    }
+
+    private static List<String> historyStatuses(final StandingInstructionsHelper helper, final Long fromSavingsId, final Long clientId) {
+        // Sorted, because the history comes back as a set.
+        return helper
+                .getStandingInstructionHistory(fromSavingsId.intValue(), PortfolioAccountType.SAVINGS.getValue(), clientId.intValue(),
+                        AccountTransferType.ACCOUNT_TRANSFER.getValue())
+                .stream().map(GetStandingInstructionHistoryPageItemsResponse::getStatus).sorted().toList();
+    }
+
+    @Test
+    public void testExecuteStandingInstructionsJobTransfersAvailableBalanceWhenPartialTransferIsAllowed() throws InterruptedException {
+        StandingInstructionsHelper standingInstructionsHelper = new StandingInstructionsHelper();
+
+        final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.US);
+        final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
+
+        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
+        final String MONTH_DAY = monthDayFormat.format(currentDate.toLocalDate());
+        currentDate = currentDate.minus(Duration.ofDays(7));
+        final String VALID_FROM = dateFormat.format(currentDate);
+        currentDate = currentDate.plus(1, ChronoUnit.YEARS);
+        final String VALID_TO = dateFormat.format(currentDate);
+
+        final Long clientID = clientHelper.createClient();
+        Assertions.assertNotNull(clientID);
+
+        final Long savingsProductID = createSavingsProduct(MINIMUM_OPENING_BALANCE);
+        Assertions.assertNotNull(savingsProductID);
+
+        final Long fromSavingsId = applyApproveAndActivateSavings(clientID, savingsProductID);
+        final Long toSavingsId = applyApproveAndActivateSavings(clientID, savingsProductID);
+
+        BigDecimal fromSavingsBalanceBefore = savingsHelper.getSavingsSummary(fromSavingsId).getAccountBalance();
+        BigDecimal toSavingsBalanceBefore = savingsHelper.getSavingsSummary(toSavingsId).getAccountBalance();
+
+        // ask for more than the account holds, so the transfer can only be covered in part
+        final BigDecimal amountBeyondTheBalance = fromSavingsBalanceBefore.multiply(BigDecimal.valueOf(2));
+        Long standingInstructionId = standingInstructionsHelper.createStandingInstruction(clientID, fromSavingsId, toSavingsId,
+                FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, VALID_FROM, VALID_TO, MONTH_DAY, amountBeyondTheBalance, true);
+        Assertions.assertNotNull(standingInstructionId);
+
+        SchedulerJobHelper.executeAndAwaitJob("Execute Standing Instruction");
+
+        BigDecimal fromSavingsBalanceAfter = savingsHelper.getSavingsSummary(fromSavingsId).getAccountBalance();
+        BigDecimal toSavingsBalanceAfter = savingsHelper.getSavingsSummary(toSavingsId).getAccountBalance();
+
+        assertAmount(BigDecimal.ZERO, fromSavingsBalanceAfter, "Verifying the whole available balance was transferred");
+        assertAmount(toSavingsBalanceBefore.add(fromSavingsBalanceBefore), toSavingsBalanceAfter,
+                "Verifying the receiving account was credited with the available balance");
+
+        Set<GetStandingInstructionHistoryPageItemsResponse> standingInstructionHistoryData = standingInstructionsHelper
+                .getStandingInstructionHistory(fromSavingsId.intValue(), PortfolioAccountType.SAVINGS.getValue(), clientID.intValue(),
+                        AccountTransferType.ACCOUNT_TRANSFER.getValue());
+        Assertions.assertEquals(1, standingInstructionHistoryData.size(),
+                "Verifying the no of standing instruction transactions logged for the client");
+        GetStandingInstructionHistoryPageItemsResponse loggedTransaction = standingInstructionHistoryData.iterator().next();
+        Assertions.assertEquals("partial", loggedTransaction.getStatus(),
+                "Verifying a partly covered transfer is distinguishable from a fully covered one");
+        assertAmount(fromSavingsBalanceBefore, new BigDecimal(String.valueOf(loggedTransaction.getAmount())),
+                "Verifying the logged amount is what was actually transferred, not what was due");
+    }
+
+    @Test
+    public void testExecuteStandingInstructionsJobUsesTheOverdraftLimitWhenPartialTransferIsAllowed() throws InterruptedException {
+        StandingInstructionsHelper standingInstructionsHelper = new StandingInstructionsHelper();
+
+        final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.US);
+        final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
+
+        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
+        final String MONTH_DAY = monthDayFormat.format(currentDate.toLocalDate());
+        currentDate = currentDate.minus(Duration.ofDays(7));
+        final String VALID_FROM = dateFormat.format(currentDate);
+        currentDate = currentDate.plus(1, ChronoUnit.YEARS);
+        final String VALID_TO = dateFormat.format(currentDate);
+
+        final Long clientID = clientHelper.createClient();
+        Assertions.assertNotNull(clientID);
+
+        final Long overdraftProductID = savingsProductHelper
+                .createSavingsProduct(savingsProduct(SavingsTestData.InterestPostingPeriodType.MONTHLY, MINIMUM_OPENING_BALANCE)
+                        .allowOverdraft(true).overdraftLimit(new BigDecimal("1000")))
+                .getResourceId();
+        final Long fromSavingsId = applyApproveAndActivateSavings(clientID, overdraftProductID);
+        final Long toSavingsId = applyApproveAndActivateSavings(clientID, createSavingsProduct(MINIMUM_OPENING_BALANCE));
+
+        BigDecimal fromSavingsBalanceBefore = savingsHelper.getSavingsSummary(fromSavingsId).getAccountBalance();
+        BigDecimal toSavingsBalanceBefore = savingsHelper.getSavingsSummary(toSavingsId).getAccountBalance();
+
+        // more than the balance but within the overdraft limit, so the whole amount is covered
+        final BigDecimal amount = fromSavingsBalanceBefore.add(new BigDecimal("500"));
+        Long standingInstructionId = standingInstructionsHelper.createStandingInstruction(clientID, fromSavingsId, toSavingsId,
+                FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, VALID_FROM, VALID_TO, MONTH_DAY, amount, true);
+        Assertions.assertNotNull(standingInstructionId);
+
+        SchedulerJobHelper.executeAndAwaitJob("Execute Standing Instruction");
+
+        assertAmount(fromSavingsBalanceBefore.subtract(amount), savingsHelper.getSavingsSummary(fromSavingsId).getAccountBalance(),
+                "Verifying the overdraft account was debited with the whole amount");
+        assertAmount(toSavingsBalanceBefore.add(amount), savingsHelper.getSavingsSummary(toSavingsId).getAccountBalance(),
+                "Verifying the receiving account was credited with the whole amount");
+
+        Set<GetStandingInstructionHistoryPageItemsResponse> standingInstructionHistoryData = standingInstructionsHelper
+                .getStandingInstructionHistory(fromSavingsId.intValue(), PortfolioAccountType.SAVINGS.getValue(), clientID.intValue(),
+                        AccountTransferType.ACCOUNT_TRANSFER.getValue());
+        Assertions.assertEquals(1, standingInstructionHistoryData.size(),
+                "Verifying the no of standing instruction transactions logged for the client");
+        Assertions.assertEquals("success", standingInstructionHistoryData.iterator().next().getStatus(),
+                "Verifying a run the overdraft limit covers is not recorded as partial");
+    }
+
     @Test
     public void testApplyPenaltyForOverdueLoansJobOutcome() throws InterruptedException {
         final Long clientID = clientHelper.createClient();
@@ -653,7 +956,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         String JobName = "Apply penalty to overdue loans";
         SchedulerJobHelper.executeAndAwaitJob(JobName);
 
-        final BigDecimal chargeAmount = BigDecimal.valueOf(chargesHelper.getCharge(overdueFeeChargeId).getAmount());
+        final BigDecimal chargeAmount = chargesHelper.getCharge(overdueFeeChargeId).getAmount();
 
         List<GetLoansLoanIdRepaymentPeriod> repaymentScheduleDataAfter = repaymentPeriods(loanID);
 
@@ -1053,6 +1356,9 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
 
         final Boolean isNPABefore = loanHelper.getLoanDetails(loanID).getIsNPA();
         Assertions.assertFalse(isNPABefore);
+        // "Update Non Performing Assets" requires "Update Loan Arrears Ageing" to have run successfully first -
+        // run it explicitly rather than relying on test execution order.
+        SchedulerJobHelper.executeAndAwaitJob("Update Loan Arrears Ageing");
         String JobName = "Update Non Performing Assets";
         SchedulerJobHelper.executeAndAwaitJob(JobName);
         final Boolean isNPAAfter = loanHelper.getLoanDetails(loanID).getIsNPA();
@@ -1064,13 +1370,13 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         FeignFixedDepositHelper fixedDepositHelper = new FeignFixedDepositHelper(fineractClient());
 
         DateFormat dateFormat = new SimpleDateFormat("dd MMMM yyyy", Locale.US);
-        Calendar todaysDate = Calendar.getInstance();
+        Calendar todaysDate = Utils.getCalendarOfTenant(TimeZone.getDefault());
         todaysDate.add(Calendar.MONTH, -3);
         final String VALID_FROM = dateFormat.format(todaysDate.getTime());
         todaysDate.add(Calendar.YEAR, 10);
         final String VALID_TO = dateFormat.format(todaysDate.getTime());
 
-        todaysDate = Calendar.getInstance();
+        todaysDate = Utils.getCalendarOfTenant(TimeZone.getDefault());
         todaysDate.add(Calendar.MONTH, -2);
         final String SUBMITTED_ON_DATE = dateFormat.format(todaysDate.getTime());
         final String APPROVED_ON_DATE = dateFormat.format(todaysDate.getTime());
@@ -1161,15 +1467,14 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
             addSpecifiedDueDateCharge(loanId, penalty, penaltyCharge1AddedDate, "10");
 
             SchedulerJobHelper.updateSchedulerStatus(true);
-            SchedulerJobHelper.updateSchedulerJob(16L, new PutJobsJobIDRequest().active(true).cronExpression("0/1 * * * * ?"));
-
+            SchedulerJobHelper.updateSchedulerJob(16L, new JobUpdateRequest().active(true).cronExpression("0/1 * * * * ?"));
             Thread.sleep(2000);
             GetLoansLoanIdResponse loanDetails = loanHelper.getLoanDetails(loanId, "transactions");
             assertEquals(LocalDate.of(2022, 9, 5), loanDetails.getTransactions().get(1).getDate());
         } finally {
             globalConfigurationHelper.updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_BUSINESS_DATE,
                     new PutGlobalConfigurationsRequest().enabled(false));
-            SchedulerJobHelper.updateSchedulerJob(16L, new PutJobsJobIDRequest().cronExpression("0 2 0 1/1 * ? *"));
+            SchedulerJobHelper.updateSchedulerJob(16L, new JobUpdateRequest().cronExpression("0 2 0 1/1 * ? *"));
         }
     }
 
@@ -1202,7 +1507,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
                 .locale("en").monthDayFormat("dd MMMM").dateFormat("dd MMMM yyy").dueDate("10 January 2013");
     }
 
-    private static ChargeRequest loanOverdueFee() {
+    private static ChargeCreateRequest loanOverdueFee() {
         return ChargeRequestBuilders.loanOverdueFee(CHARGE_AMOUNT).feeFrequency(FEE_FREQUENCY_MONTHS).feeOnMonthDay(FEE_ON_MONTH_DAY)
                 .feeInterval(FEE_INTERVAL).monthDayFormat("dd MMM");
     }

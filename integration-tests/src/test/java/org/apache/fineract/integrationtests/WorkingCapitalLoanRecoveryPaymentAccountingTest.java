@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,10 +38,12 @@ import org.apache.fineract.client.models.PostWorkingCapitalLoanProductsRequest.A
 import org.apache.fineract.client.models.PostWorkingCapitalLoansLoanIdRequest;
 import org.apache.fineract.client.models.PostWorkingCapitalLoansRequest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignAccountHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignJournalEntryHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
-import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
+import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDisbursementTestBuilder;
@@ -68,6 +69,7 @@ import org.junit.jupiter.api.Test;
  */
 public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
 
+    private static final FeignClientHelper CLIENT_HELPER = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private static final DateTimeFormatter BUSINESS_DATE = DateTimeFormatter.ofPattern("dd MMMM yyyy");
     private static final PostWorkingCapitalLoansLoanIdRequest CLEANUP_EMPTY_COMMAND_REQUEST = WorkingCapitalLoanApplicationTestBuilder
             .buildUndoApproveRequest();
@@ -170,7 +172,7 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
     @Test
     public void testRecoveryPaymentPostsIncomeFromRecoveryJournalEntries() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate currentDate = Utils.getLocalDateOfTenant();
         final AtomicLong loanId = new AtomicLong(0L);
         final AtomicLong recoveryTxnId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(BUSINESS_DATE), () -> {
@@ -195,7 +197,7 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
     @Test
     public void testRecoveryPaymentUpdatesTheRecoverableBalance() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate currentDate = Utils.getLocalDateOfTenant();
         final AtomicLong loanId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(BUSINESS_DATE), () -> {
             loanId.set(createApprovedAndDisbursedLoan(productId, BigDecimal.valueOf(5000), currentDate));
@@ -217,7 +219,7 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
     @Test
     public void testUndoRecoveryPaymentPostsMirrorJournalEntries() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate currentDate = Utils.getLocalDateOfTenant();
         final AtomicLong loanId = new AtomicLong(0L);
         final AtomicLong recoveryTxnId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(BUSINESS_DATE), () -> {
@@ -246,7 +248,7 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
     @Test
     public void testRecoveryPaymentsCannotAddUpPastTheAmountWrittenOff() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate currentDate = Utils.getLocalDateOfTenant();
         final AtomicLong loanId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(BUSINESS_DATE), () -> {
             loanId.set(createApprovedAndDisbursedLoan(productId, BigDecimal.valueOf(5000), currentDate));
@@ -275,7 +277,7 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
     @Test
     public void testRecoveryPaymentIsRejectedOnALoanThatIsNotWrittenOff() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate currentDate = Utils.getLocalDateOfTenant();
         BusinessDateHelper.runAt(currentDate.format(BUSINESS_DATE), () -> {
             final Long loanId = createApprovedAndDisbursedLoan(productId, BigDecimal.valueOf(5000), currentDate);
             final CallFailedRuntimeException error = loanHelper.runRecoveryPaymentByLoanIdExpectingFailure(loanId,
@@ -288,7 +290,7 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
     @Test
     public void testUndoWriteOffIsRejectedWhileARecoveryStands() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate currentDate = Utils.getLocalDateOfTenant();
         final AtomicLong loanId = new AtomicLong(0L);
         final AtomicLong recoveryTxnId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(BUSINESS_DATE), () -> {
@@ -316,11 +318,11 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
 
     @Test
     public void testRecoveryPaymentWithNoAccountingCreatesNoJournalEntries() {
-        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate currentDate = Utils.getLocalDateOfTenant();
         final AtomicLong recoveryTxnId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(BUSINESS_DATE), () -> {
             final String uniqueName = "WCL RpNoAcct " + UUID.randomUUID().toString().substring(0, 8);
-            final String uniqueShortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
+            final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
             final Long productId = productHelper
                     .createWorkingCapitalLoanProduct(
                             new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
@@ -342,7 +344,7 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
 
     private Long createAccrualWithDeferredRevenueAmortizationProduct() {
         final String uniqueName = "WCL WoAcct " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         final Long productId = productHelper
                 .createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                         .withShortName(uniqueShortName).withAccountingRule(AccountingRuleEnum.ACC_DEF_REV_AM)
@@ -403,7 +405,7 @@ public class WorkingCapitalLoanRecoveryPaymentAccountingTest {
     }
 
     private static Long createClient() {
-        return ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+        return CLIENT_HELPER.createClient(ClientRequestBuilders.defaultClient()).getClientId();
     }
 
     private Long trackRecovery(final Long loanId, final Long recoveryTxnId) {

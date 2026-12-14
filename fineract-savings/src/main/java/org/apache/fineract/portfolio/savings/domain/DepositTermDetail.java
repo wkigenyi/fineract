@@ -133,8 +133,13 @@ public class DepositTermDetail {
 
     public boolean isMinDepositTermGreaterThanMaxDepositTerm() {
         if (this.minDepositTerm != null && this.maxDepositTerm != null) {
-            final Integer minDepositInDays = this.convertToSafeDays(minDepositTerm, SavingsPeriodFrequencyType.fromInt(minDepositTermType));
-            final Integer maxDepositInDays = this.convertToSafeDays(maxDepositTerm, SavingsPeriodFrequencyType.fromInt(maxDepositTermType));
+            final SavingsPeriodFrequencyType minDepositType = SavingsPeriodFrequencyType.fromInt(minDepositTermType);
+            final SavingsPeriodFrequencyType maxDepositType = SavingsPeriodFrequencyType.fromInt(maxDepositTermType);
+            if (isMonthsOrYears(minDepositType) && isMonthsOrYears(maxDepositType)) {
+                return convertToMonths(minDepositTerm, minDepositType) > convertToMonths(maxDepositTerm, maxDepositType);
+            }
+            final Integer minDepositInDays = this.convertToSafeDays(minDepositTerm, minDepositType);
+            final Integer maxDepositInDays = this.convertToSafeDays(maxDepositTerm, maxDepositType);
             return minDepositInDays.compareTo(maxDepositInDays) > 0;
         }
         return false;
@@ -171,17 +176,36 @@ public class DepositTermDetail {
     public boolean isValidInMultiplesOfPeriod(final Integer depositPeriod, final SavingsPeriodFrequencyType depositPeriodFrequencyType) {
 
         boolean isValidInMultiplesOfPeriod = true;
-        final Integer depositPeriodInDays = this.convertToSafeDays(depositPeriod, depositPeriodFrequencyType);
         if (this.inMultiplesOfDepositTerm() != null) {
-            final Integer inMultiplesOfInDays = this.convertToSafeDays(this.inMultiplesOfDepositTerm(),
-                    SavingsPeriodFrequencyType.fromInt(this.inMultiplesOfDepositTermType()));
-            final Integer minDepositInDays = this.convertToSafeDays(minDepositTerm, SavingsPeriodFrequencyType.fromInt(minDepositTermType));
-            if (inMultiplesOfInDays != 0) {
-                isValidInMultiplesOfPeriod = ((depositPeriodInDays - minDepositInDays) % inMultiplesOfInDays == 0);
+            final SavingsPeriodFrequencyType inMultiplesOfType = SavingsPeriodFrequencyType.fromInt(this.inMultiplesOfDepositTermType());
+            final SavingsPeriodFrequencyType minDepositType = SavingsPeriodFrequencyType.fromInt(minDepositTermType);
+            final Integer depositPeriodInUnits;
+            final Integer inMultiplesOfInUnits;
+            final Integer minDepositInUnits;
+            // 30 and 365 day approximations don't divide each other, so compare month/year terms in months
+            if (isMonthsOrYears(depositPeriodFrequencyType) && isMonthsOrYears(inMultiplesOfType) && isMonthsOrYears(minDepositType)) {
+                depositPeriodInUnits = convertToMonths(depositPeriod, depositPeriodFrequencyType);
+                inMultiplesOfInUnits = convertToMonths(this.inMultiplesOfDepositTerm(), inMultiplesOfType);
+                minDepositInUnits = convertToMonths(minDepositTerm, minDepositType);
+            } else {
+                depositPeriodInUnits = this.convertToSafeDays(depositPeriod, depositPeriodFrequencyType);
+                inMultiplesOfInUnits = this.convertToSafeDays(this.inMultiplesOfDepositTerm(), inMultiplesOfType);
+                minDepositInUnits = this.convertToSafeDays(minDepositTerm, minDepositType);
+            }
+            if (inMultiplesOfInUnits != 0) {
+                isValidInMultiplesOfPeriod = ((depositPeriodInUnits - minDepositInUnits) % inMultiplesOfInUnits == 0);
             }
         }
 
         return isValidInMultiplesOfPeriod;
+    }
+
+    private static boolean isMonthsOrYears(final SavingsPeriodFrequencyType periodFrequencyType) {
+        return periodFrequencyType == SavingsPeriodFrequencyType.MONTHS || periodFrequencyType == SavingsPeriodFrequencyType.YEARS;
+    }
+
+    private static Integer convertToMonths(final Integer period, final SavingsPeriodFrequencyType periodFrequencyType) {
+        return periodFrequencyType == SavingsPeriodFrequencyType.YEARS ? period * 12 : period;
     }
 
     private boolean isEqualOrGreaterThanMin(LocalDate depositStartDate, LocalDate depositEndDate) {
@@ -204,47 +228,24 @@ public class DepositTermDetail {
 
     public Integer depositPeriod(final LocalDate periodStartDate, final LocalDate periodEndDate,
             final SavingsPeriodFrequencyType periodFrequencyType) {
-        Integer actualDepositPeriod = 0;
-
-        switch (periodFrequencyType) {
-            case DAYS:
-                actualDepositPeriod = Math.toIntExact(ChronoUnit.DAYS.between(periodStartDate, periodEndDate));
-            break;
-            case WEEKS:
-                actualDepositPeriod = Math.toIntExact(ChronoUnit.WEEKS.between(periodStartDate, periodEndDate));
-            break;
-            case MONTHS:
-                actualDepositPeriod = Math.toIntExact(ChronoUnit.MONTHS.between(periodStartDate, periodEndDate));
-            break;
-            case YEARS:
-                actualDepositPeriod = Math.toIntExact(ChronoUnit.YEARS.between(periodStartDate, periodEndDate));
-            break;
-            case INVALID:
-                actualDepositPeriod = 0;// default value
-            break;
-        }
+        Integer actualDepositPeriod = switch (periodFrequencyType) {
+            case DAYS -> Math.toIntExact(ChronoUnit.DAYS.between(periodStartDate, periodEndDate));
+            case WEEKS -> Math.toIntExact(ChronoUnit.WEEKS.between(periodStartDate, periodEndDate));
+            case MONTHS -> Math.toIntExact(ChronoUnit.MONTHS.between(periodStartDate, periodEndDate));
+            case YEARS -> Math.toIntExact(ChronoUnit.YEARS.between(periodStartDate, periodEndDate));
+            case INVALID -> 0; // default value
+        };
         return actualDepositPeriod;
     }
 
     private Integer convertToSafeDays(final Integer period, final SavingsPeriodFrequencyType periodFrequencyType) {
-        Integer toDays = 0;
-        switch (periodFrequencyType) {
-            case DAYS:
-                toDays = period;
-            break;
-            case WEEKS:
-                toDays = period * 7;
-            break;
-            case MONTHS:
-                toDays = period * 30;// converting to stard 30 days
-            break;
-            case YEARS:
-                toDays = period * 365;
-            break;
-            case INVALID:
-                toDays = 0;// default value
-            break;
-        }
+        Integer toDays = switch (periodFrequencyType) {
+            case DAYS -> period;
+            case WEEKS -> period * 7;
+            case MONTHS -> period * 30; // converting to stard 30 days
+            case YEARS -> period * 365;
+            case INVALID -> 0; // default value
+        };
         return toDays;
     }
 

@@ -119,6 +119,8 @@ public class WorkingCapitalLoanTransaction extends AbstractAuditableWithUTCDateT
      * a second row; keeping both sides in sync means the constraint no longer gets the chance, so the check lives here
      * instead. Callers that mean to re-allocate must mutate the existing allocation's portions, not build a new one.
      */
+    // Identity on purpose: attaching the same allocation instance again is fine, a different one is not
+    @SuppressWarnings("ReferenceEquality")
     void attachAllocation(final WorkingCapitalLoanTransactionAllocation allocation) {
         if (this.allocation != null && this.allocation != allocation) {
             throw new IllegalStateException("WC loan transaction " + getId() + " already has allocation " + this.allocation.getId()
@@ -164,6 +166,17 @@ public class WorkingCapitalLoanTransaction extends AbstractAuditableWithUTCDateT
             final ExternalId externalId) {
         final WorkingCapitalLoanTransaction txn = new WorkingCapitalLoanTransaction();
         txn.initialize(loan, LoanTransactionType.CREDIT_BALANCE_REFUND, transactionDate, amount, paymentDetail, classification, externalId);
+        return txn;
+    }
+
+    /**
+     * A chargeback takes back a repayment the payment network returned. It is dated on the business date it is posted
+     * on and linked to the original repayment, which stays in place: both events show on their own dates.
+     */
+    public static WorkingCapitalLoanTransaction chargeback(final WorkingCapitalLoan loan, final BigDecimal amount,
+            final PaymentDetail paymentDetail, final LocalDate transactionDate, final ExternalId externalId) {
+        final WorkingCapitalLoanTransaction txn = new WorkingCapitalLoanTransaction();
+        txn.initialize(loan, LoanTransactionType.CHARGEBACK, transactionDate, amount, paymentDetail, null, externalId);
         return txn;
     }
 
@@ -229,6 +242,22 @@ public class WorkingCapitalLoanTransaction extends AbstractAuditableWithUTCDateT
 
     public void updateAmount(final BigDecimal amount) {
         this.transactionAmount = amount != null ? amount : BigDecimal.ZERO;
+    }
+
+    /**
+     * Whether an adjustment that asks for {@code requestedExternalId} on its replacement takes this transaction's own
+     * external id over, rather than asking for a new one.
+     */
+    public boolean isExternalIdInheritedBy(final ExternalId requestedExternalId) {
+        return externalId != null && !externalId.isEmpty() && externalId.equals(requestedExternalId);
+    }
+
+    /**
+     * Gives up the external id so a replacement can take it over: the column is unique, so the release has to reach the
+     * database before the replacement is inserted.
+     */
+    public void releaseExternalId() {
+        this.externalId = ExternalId.empty();
     }
 
     public static WorkingCapitalLoanTransaction chargeAdjustment(final WorkingCapitalLoan loan, final ExternalId externalId,

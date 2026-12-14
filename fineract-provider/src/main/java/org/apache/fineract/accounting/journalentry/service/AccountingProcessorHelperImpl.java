@@ -18,15 +18,18 @@
  */
 package org.apache.fineract.accounting.journalentry.service;
 
+import jakarta.persistence.FlushModeType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.accounting.closure.domain.GLClosure;
@@ -69,6 +72,7 @@ import org.apache.fineract.accounting.producttoaccountmapping.domain.ProductToGL
 import org.apache.fineract.accounting.producttoaccountmapping.exception.ProductToGLAccountMappingNotFoundException;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
+import org.apache.fineract.infrastructure.core.persistence.FlushModeHandler;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.infrastructure.event.business.domain.journalentry.LoanJournalEntryCreatedBusinessEvent;
@@ -80,6 +84,7 @@ import org.apache.fineract.portfolio.PortfolioProductType;
 import org.apache.fineract.portfolio.account.PortfolioAccountType;
 import org.apache.fineract.portfolio.account.service.AccountTransfersReadPlatformService;
 import org.apache.fineract.portfolio.charge.domain.ChargeRepositoryWrapper;
+import org.apache.fineract.portfolio.client.domain.ClientTransactionRepository;
 import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionEnumData;
 import org.apache.fineract.portfolio.shareaccounts.data.ShareAccountTransactionEnumData;
@@ -108,6 +113,8 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
     private final AccountTransfersReadPlatformService accountTransfersReadPlatformService;
     private final ChargeRepositoryWrapper chargeRepositoryWrapper;
     private final BusinessEventNotifierService businessEventNotifierService;
+    private final FlushModeHandler flushModeHandler;
+    private final ClientTransactionRepository clientTransactionRepository;
 
     @Override
     public LoanDTO populateLoanDtoFromDTO(final AccountingBridgeDataDTO accountingBridgeData) {
@@ -175,13 +182,14 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
             }
 
             BigDecimal principalPaid = loanTxnDto.getPrincipalPaid();
+            BigDecimal interestPaid = loanTxnDto.getInterestPaid();
             BigDecimal feePaid = loanTxnDto.getFeePaid();
             BigDecimal penaltyPaid = loanTxnDto.getPenaltyPaid();
 
             final LoanTransactionDTO transaction = new LoanTransactionDTO(transactionOfficeId, paymentTypeId, transactionId,
                     transactionDate, transactionType, amount, principal, interest, fees, penalties, overPayments, reversed,
                     penaltyPaymentDetails, feePaymentDetails, localIsAccountTransfer, chargeRefundChargeType, loanChargeDTO, principalPaid,
-                    feePaid, penaltyPaid);
+                    interestPaid, feePaid, penaltyPaid);
 
             transaction.setLoanToLoanTransfer(loanTxnDto.isLoanToLoanTransfer());
             transaction.setChargeTaxPayments(chargeTaxPayments);
@@ -234,6 +242,14 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         @SuppressWarnings("unchecked")
         final List<Map<String, Object>> newTransactionsMap = (List<Map<String, Object>>) accountingBridgeData.get("newSavingsTransactions");
 
+        final Set<Long> savingsFundingIds = new HashSet<>();
+        final List<Long> transactionIds = newTransactionsMap.stream().map(transaction -> (Long) transaction.get("id")).toList();
+        final int fundingLookupBatchSize = 1000;
+        for (int offset = 0; offset < transactionIds.size(); offset += fundingLookupBatchSize) {
+            savingsFundingIds.addAll(clientTransactionRepository.findFundingSavingsTransactionIds(
+                    transactionIds.subList(offset, Math.min(offset + fundingLookupBatchSize, transactionIds.size()))));
+        }
+
         for (final Map<String, Object> map : newTransactionsMap) {
             final Long transactionOfficeId = (Long) map.get("officeId");
             final String transactionId = ((Long) map.get("id")).toString();
@@ -277,6 +293,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
             }
 
             boolean localIsAccountTransfer = isAccountTransfer || accountTransferTransactionIds.contains(Long.parseLong(transactionId));
+            localIsAccountTransfer = localIsAccountTransfer || savingsFundingIds.contains(Long.parseLong(transactionId));
             if (!localIsAccountTransfer) {
                 localIsAccountTransfer = this.accountTransfersReadPlatformService.isAccountTransfer(Long.parseLong(transactionId),
                         PortfolioAccountType.SAVINGS);
@@ -372,8 +389,10 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
             }
         }
 
-        return new ClientTransactionDTO(clientId, transactionOfficeId, paymentTypeId, transactionId, transactionDate, transactionType,
-                currencyCode, amount, reversed, accountingEnabled, clientChargePaymentDTOs);
+        ClientTransactionDTO transaction = new ClientTransactionDTO(clientId, transactionOfficeId, paymentTypeId, transactionId,
+                transactionDate, transactionType, currencyCode, amount, reversed, accountingEnabled, clientChargePaymentDTOs);
+        transaction.setSavingsFunded(Boolean.TRUE.equals(accountingBridgeData.get("savingsFunded")));
+        return transaction;
 
     }
 
@@ -382,26 +401,10 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
-     * @param office
-     *            office
-     * @param currencyCode
-     *            currencyCode
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
-     * @param loanProductId
-     *            loanProductId
-     * @param loanId
-     *            loanId
-     * @param transactionId
-     *            transactionId
-     * @param transactionDate
-     *            transactionDate
-     * @param totalAmount
-     *            totalAmount
-     * @param chargePaymentDTOs
-     *            chargePaymentDTOs
      */
     @Override
     public void createJournalEntriesForLoanCharges(final Office office, final String currencyCode, final Integer accountTypeToBeDebited,
@@ -466,18 +469,10 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
-     * @param office
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
-     * @param savingsProductId
-     * @param paymentTypeId
-     * @param loanId
-     * @param transactionId
-     * @param transactionDate
-     * @param amount
-     * @param isReversal
      */
     @Override
     public void createCashBasedJournalEntriesAndReversalsForSavings(final Office office, final String currencyCode,
@@ -496,21 +491,35 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
     }
 
     /**
+     * Books the opposite of every entry stored for a reversed savings transaction, so the reversal nets to zero on each
+     * GL account however the transaction was booked: by an accounting processor, or by the Post Interest For Savings
+     * job, which writes its own entries, and under GL mappings that may have changed since. A transaction with nothing
+     * booked gets no reversal entries.
+     */
+    @Override
+    public void createJournalEntriesForReversedSavingsTransaction(final String transactionId, final LocalDate transactionDate) {
+        // looked up by transaction id alone, because the job stores its credit entries with another entity type
+        final List<JournalEntry> journalEntries = this.glJournalEntryRepository
+                .findUnReversedSystemJournalEntriesByTransactionId(SAVINGS_TRANSACTION_IDENTIFIER + transactionId);
+        for (final JournalEntry journalEntry : journalEntries) {
+            persistJournalEntry(JournalEntry.createNew(journalEntry.getOffice(), journalEntry.getPaymentDetail(),
+                    journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), journalEntry.getTransactionId(), false, transactionDate,
+                    journalEntry.isDebitEntry() ? JournalEntryType.CREDIT : JournalEntryType.DEBIT, journalEntry.getAmount(),
+                    journalEntry.getDescription(), journalEntry.getEntityType(), journalEntry.getEntityId(),
+                    journalEntry.getReferenceNumber(), journalEntry.getLoanTransactionId(), journalEntry.getSavingsTransactionId(),
+                    journalEntry.getClientTransactionId(), journalEntry.getShareTransactionId()));
+        }
+    }
+
+    /**
      * Convenience method that creates a pair of related Debits and Credits for Cash Based accounting.
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
-     * @param office
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
-     * @param loanProductId
-     * @param paymentTypeId
-     * @param loanId
-     * @param transactionId
-     * @param transactionDate
-     * @param amount
      */
     @Override
     public void createJournalEntriesForLoan(final Office office, final String currencyCode, final Integer accountTypeToBeDebited,
@@ -569,10 +578,6 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
                 transactionDate, amount);
     }
 
-    /**
-     * @param latestGLClosure
-     * @param transactionDate
-     */
     @Override
     public void checkForBranchClosures(final GLClosure latestGLClosure, final LocalDate transactionDate) {
         // check if an accounting closure has happened for this branch after the transaction Date
@@ -620,20 +625,10 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
-     * @param office
-     * @param currencyCode
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
-     * @param savingsProductId
-     * @param paymentTypeId
-     * @param savingsId
-     * @param transactionId
-     * @param transactionDate
-     * @param amount
-     * @param isReversal
-     * @param taxDetails
      */
     @Override
     public void createCashBasedJournalEntriesAndReversalsForSavingsTax(final Office office, final String currencyCode,
@@ -819,30 +814,10 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
-     * @param office
-     *            office
-     * @param currencyCode
-     *            currencyCode
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
-     * @param savingsProductId
-     *            savingsProductId
-     * @param paymentTypeId
-     *            paymentTypeId
-     * @param loanId
-     *            loanId
-     * @param transactionId
-     *            transactionId
-     * @param transactionDate
-     *            transactionDate
-     * @param totalAmount
-     *            totalAmount
-     * @param isReversal
-     *            isReversal
-     * @param chargePaymentDTOs
-     *            chargePaymentDTOs
      */
     @Override
     public void createCashBasedJournalEntriesAndReversalsForSavingsCharges(final Office office, final String currencyCode,
@@ -850,33 +825,26 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
             final Long savingsProductId, final Long paymentTypeId, final Long loanId, final String transactionId,
             final LocalDate transactionDate, final BigDecimal totalAmount, final Boolean isReversal,
             final List<ChargePaymentDTO> chargePaymentDTOs) {
-        // TODO Vishwas: Remove this validation, as and when appropriate Junit
-        // tests are written for accounting
-        /**
-         * Accounting module currently supports a single charge per transaction, throw an error if this is not the case
-         * here so any developers changing the expected portfolio behavior would also take care of modifying the
-         * accounting code appropriately
-         **/
-        if (chargePaymentDTOs.size() != 1) {
-            throw new PlatformDataIntegrityException("Recent Portfolio changes w.r.t Charges for Savings have Broken the accounting code",
-                    "Recent Portfolio changes w.r.t Charges for Savings have Broken the accounting code");
-        }
-        ChargePaymentDTO chargePaymentDTO = chargePaymentDTOs.get(0);
-        GLAccount chargeSpecificAccount = getLinkedGLAccountForSavingsCharges(savingsProductId, accountTypeToBeCredited.getValue(),
-                chargePaymentDTO.getChargeId());
+        createCashBasedJournalEntriesAndReversalsForSavingsCharges(office, currencyCode, accountTypeToBeDebited, accountTypeToBeCredited,
+                savingsProductId, paymentTypeId, loanId, transactionId, transactionDate, totalAmount, isReversal, chargePaymentDTOs,
+                List.of());
+    }
 
-        final GLAccount savingsControlAccount = getLinkedGLAccountForSavingsProduct(savingsProductId, accountTypeToBeDebited.getValue(),
-                paymentTypeId);
-        if (isReversal) {
-            createDebitJournalEntryForSavings(office, currencyCode, chargeSpecificAccount, loanId, transactionId, transactionDate,
-                    totalAmount);
-            createCreditJournalEntryForSavings(office, currencyCode, savingsControlAccount, loanId, transactionId, transactionDate,
-                    totalAmount);
-        } else {
-            createDebitJournalEntryForSavings(office, currencyCode, savingsControlAccount, loanId, transactionId, transactionDate,
-                    totalAmount);
-            createCreditJournalEntryForSavings(office, currencyCode, chargeSpecificAccount, loanId, transactionId, transactionDate,
-                    totalAmount);
+    @Override
+    public void createCashBasedJournalEntriesAndReversalsForSavingsCharges(final Office office, final String currencyCode,
+            final CashAccountsForSavings accountTypeToBeDebited, final CashAccountsForSavings accountTypeToBeCredited,
+            final Long savingsProductId, final Long paymentTypeId, final Long savingsId, final String transactionId,
+            final LocalDate transactionDate, final BigDecimal totalAmount, final Boolean isReversal,
+            final List<ChargePaymentDTO> chargePaymentDTOs, final List<TaxPaymentDTO> taxPayments) {
+        final List<TaxPaymentDTO> chargeTaxPayments = chargeTaxPayments(taxPayments);
+        createJournalEntriesAndReversalsForSavingsCharges(office, currencyCode,
+                getLinkedGLAccountForSavingsProduct(savingsProductId, accountTypeToBeDebited.getValue(), paymentTypeId),
+                getLinkedGLAccountForSavingsCharges(savingsProductId, accountTypeToBeCredited.getValue(),
+                        singleChargePayment(chargePaymentDTOs).getChargeId()),
+                savingsId, transactionId, transactionDate, totalAmount, isReversal, chargeTaxPayments);
+        for (TaxPaymentDTO taxPayment : chargeTaxPayments) {
+            createCashBasedCreditJournalEntriesAndReversalsForSavings(office, currencyCode, taxPayment.getCreditAccountId(), savingsId,
+                    transactionId, transactionDate, taxPayment.getAmount(), isReversal);
         }
     }
 
@@ -886,34 +854,65 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
             final AccountingConstants.AccrualAccountsForSavings accountTypeToBeCredited, final Long savingsProductId,
             final Long paymentTypeId, final Long loanId, final String transactionId, final LocalDate transactionDate,
             final BigDecimal totalAmount, final Boolean isReversal, final List<ChargePaymentDTO> chargePaymentDTOs) {
-        // TODO Vishwas: Remove this validation, as and when appropriate Junit
-        // tests are written for accounting
-        /**
+        createAccrualBasedJournalEntriesAndReversalsForSavingsCharges(office, currencyCode, accountTypeToBeDebited, accountTypeToBeCredited,
+                savingsProductId, paymentTypeId, loanId, transactionId, transactionDate, totalAmount, isReversal, chargePaymentDTOs,
+                List.of());
+    }
+
+    @Override
+    public void createAccrualBasedJournalEntriesAndReversalsForSavingsCharges(final Office office, final String currencyCode,
+            final AccountingConstants.AccrualAccountsForSavings accountTypeToBeDebited,
+            final AccountingConstants.AccrualAccountsForSavings accountTypeToBeCredited, final Long savingsProductId,
+            final Long paymentTypeId, final Long savingsId, final String transactionId, final LocalDate transactionDate,
+            final BigDecimal totalAmount, final Boolean isReversal, final List<ChargePaymentDTO> chargePaymentDTOs,
+            final List<TaxPaymentDTO> taxPayments) {
+        final List<TaxPaymentDTO> chargeTaxPayments = chargeTaxPayments(taxPayments);
+        createJournalEntriesAndReversalsForSavingsCharges(office, currencyCode,
+                getLinkedGLAccountForSavingsProduct(savingsProductId, accountTypeToBeDebited.getValue(), paymentTypeId),
+                getLinkedGLAccountForSavingsCharges(savingsProductId, accountTypeToBeCredited.getValue(),
+                        singleChargePayment(chargePaymentDTOs).getChargeId()),
+                savingsId, transactionId, transactionDate, totalAmount, isReversal, chargeTaxPayments);
+        for (TaxPaymentDTO taxPayment : chargeTaxPayments) {
+            createAccrualBasedBasedCreditJournalEntriesAndReversalsForSavings(office, currencyCode, taxPayment.getCreditAccountId(),
+                    savingsId, transactionId, transactionDate, taxPayment.getAmount(), isReversal);
+        }
+    }
+
+    private void createJournalEntriesAndReversalsForSavingsCharges(final Office office, final String currencyCode,
+            final GLAccount savingsControlAccount, final GLAccount chargeSpecificAccount, final Long savingsId, final String transactionId,
+            final LocalDate transactionDate, final BigDecimal totalAmount, final Boolean isReversal,
+            final List<TaxPaymentDTO> chargeTaxPayments) {
+        final BigDecimal netAmount = totalAmount
+                .subtract(chargeTaxPayments.stream().map(TaxPaymentDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        if (isReversal) {
+            createDebitJournalEntryForSavings(office, currencyCode, chargeSpecificAccount, savingsId, transactionId, transactionDate,
+                    netAmount);
+            createCreditJournalEntryForSavings(office, currencyCode, savingsControlAccount, savingsId, transactionId, transactionDate,
+                    totalAmount);
+        } else {
+            createDebitJournalEntryForSavings(office, currencyCode, savingsControlAccount, savingsId, transactionId, transactionDate,
+                    totalAmount);
+            createCreditJournalEntryForSavings(office, currencyCode, chargeSpecificAccount, savingsId, transactionId, transactionDate,
+                    netAmount);
+        }
+    }
+
+    private static ChargePaymentDTO singleChargePayment(final List<ChargePaymentDTO> chargePaymentDTOs) {
+        /*
          * Accounting module currently supports a single charge per transaction, throw an error if this is not the case
          * here so any developers changing the expected portfolio behavior would also take care of modifying the
          * accounting code appropriately
-         **/
+         */
         if (chargePaymentDTOs.size() != 1) {
             throw new PlatformDataIntegrityException("Recent Portfolio changes w.r.t Charges for Savings have Broken the accounting code",
                     "Recent Portfolio changes w.r.t Charges for Savings have Broken the accounting code");
         }
-        ChargePaymentDTO chargePaymentDTO = chargePaymentDTOs.get(0);
-        GLAccount chargeSpecificAccount = getLinkedGLAccountForSavingsCharges(savingsProductId, accountTypeToBeCredited.getValue(),
-                chargePaymentDTO.getChargeId());
+        return chargePaymentDTOs.get(0);
+    }
 
-        final GLAccount savingsControlAccount = getLinkedGLAccountForSavingsProduct(savingsProductId, accountTypeToBeDebited.getValue(),
-                paymentTypeId);
-        if (isReversal) {
-            createDebitJournalEntryForSavings(office, currencyCode, chargeSpecificAccount, loanId, transactionId, transactionDate,
-                    totalAmount);
-            createCreditJournalEntryForSavings(office, currencyCode, savingsControlAccount, loanId, transactionId, transactionDate,
-                    totalAmount);
-        } else {
-            createDebitJournalEntryForSavings(office, currencyCode, savingsControlAccount, loanId, transactionId, transactionDate,
-                    totalAmount);
-            createCreditJournalEntryForSavings(office, currencyCode, chargeSpecificAccount, loanId, transactionId, transactionDate,
-                    totalAmount);
-        }
+    private static List<TaxPaymentDTO> chargeTaxPayments(final List<TaxPaymentDTO> taxPayments) {
+        return taxPayments.stream().filter(taxPayment -> taxPayment.getCreditAccountId() != null && taxPayment.getAmount() != null
+                && taxPayment.getAmount().signum() > 0).toList();
     }
 
     @Override
@@ -976,7 +975,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
                 transactionDate, JournalEntryType.CREDIT, amount, null, PortfolioProductType.SAVING.getValue(), savingsId, null, null,
                 savingsAccountTransactionId, null, null);
 
-        persistJournalEntry(journalEntry);
+        persistSavingsJournalEntry(journalEntry);
     }
 
     private void createCreditJournalEntryForLoan(final Office office, final String currencyCode, final GLAccount account, final Long loanId,
@@ -1089,7 +1088,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
                 transactionDate, JournalEntryType.DEBIT, amount, null, PortfolioProductType.SAVING.getValue(), savingsId, null, null,
                 savingsAccountTransactionId, null, null);
 
-        persistJournalEntry(journalEntry);
+        persistSavingsJournalEntry(journalEntry);
     }
 
     private void createDebitJournalEntryForClientPayments(final Office office, final String currencyCode, final GLAccount account,
@@ -1247,10 +1246,10 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
             ProductToGLAccountMapping accountMapping = this.accountMappingRepository.findCoreProductToFinAccountMapping(loanProductId,
                     PortfolioProductType.LOAN.getValue(), accountMappingTypeId);
 
-            /****
+            /*
              * Get more specific mapping for FUND source accounts (based on payment channels). Note that fund source
              * placeholder ID would be same for both cash and accrual accounts
-             ***/
+             */
             if (accountMappingTypeId == CashAccountsForLoan.FUND_SOURCE.getValue()) {
                 final ProductToGLAccountMapping paymentChannelSpecificAccountMapping = this.accountMappingRepository
                         .findByProductIdAndProductTypeAndFinancialAccountTypeAndPaymentTypeId(loanProductId,
@@ -1273,11 +1272,11 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
     private GLAccount getLinkedGLAccountForLoanCharges(final Long loanProductId, final int accountMappingTypeId, final Long chargeId) {
         ProductToGLAccountMapping accountMapping = this.accountMappingRepository.findCoreProductToFinAccountMapping(loanProductId,
                 PortfolioProductType.LOAN.getValue(), accountMappingTypeId);
-        /*****
+        /*
          * Get more specific mappings for Charges and penalties (based on the actual charge /penalty coupled with the
          * loan product). Note the income from fees and income from penalties placeholder ID would be the same for both
          * cash and accrual based accounts
-         *****/
+         */
 
         // Check for charge-specific mappings for all account types (not just income accounts)
         // This allows charge-specific GL account mappings for debit accounts as well
@@ -1294,14 +1293,19 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
 
     private GLAccount getLinkedGLAccountForSavingsCharges(final Long savingsProductId, final int accountMappingTypeId,
             final Long chargeId) {
+        return readMappingWithoutFlush(() -> findLinkedGLAccountForSavingsCharges(savingsProductId, accountMappingTypeId, chargeId));
+    }
+
+    private GLAccount findLinkedGLAccountForSavingsCharges(final Long savingsProductId, final int accountMappingTypeId,
+            final Long chargeId) {
 
         ProductToGLAccountMapping accountMapping = this.accountMappingRepository.findCoreProductToFinAccountMapping(savingsProductId,
                 PortfolioProductType.SAVING.getValue(), accountMappingTypeId);
-        /*****
+        /*
          * Get more specific mappings for Charges and penalties (based on the actual charge /penalty coupled with the
          * loan product). Note the income from fees and income from penalties placeholder ID would be the same for both
          * cash and accrual based accounts
-         *****/
+         */
 
         // Vishwas TODO: remove this condition as it should always be true
 
@@ -1325,6 +1329,11 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
 
     private GLAccount getLinkedGLAccountForSavingsProduct(final Long savingsProductId, final int accountMappingTypeId,
             final Long paymentTypeId) {
+        return readMappingWithoutFlush(() -> findLinkedGLAccountForSavingsProduct(savingsProductId, accountMappingTypeId, paymentTypeId));
+    }
+
+    private GLAccount findLinkedGLAccountForSavingsProduct(final Long savingsProductId, final int accountMappingTypeId,
+            final Long paymentTypeId) {
         GLAccount glAccount;
         if (isOrganizationAccount(accountMappingTypeId)) {
             FinancialActivityAccount financialActivityAccount = this.financialActivityAccountRepository
@@ -1333,10 +1342,10 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         } else {
             ProductToGLAccountMapping accountMapping = this.accountMappingRepository.findCoreProductToFinAccountMapping(savingsProductId,
                     PortfolioProductType.SAVING.getValue(), accountMappingTypeId);
-            /****
+            /*
              * Get more specific mapping for FUND source accounts (based on payment channels). Note that fund source
              * placeholder ID would be same for both cash and accrual accounts
-             ***/
+             */
             if (accountMappingTypeId == CashAccountsForSavings.SAVINGS_REFERENCE.getValue()) {
                 final ProductToGLAccountMapping paymentChannelSpecificAccountMapping = this.accountMappingRepository
                         .findByProductIdAndProductTypeAndFinancialAccountTypeAndPaymentTypeId(savingsProductId,
@@ -1377,11 +1386,11 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
     private GLAccount getLinkedGLAccountForShareCharges(final Long shareProductId, final int accountMappingTypeId, final Long chargeId) {
         ProductToGLAccountMapping accountMapping = this.accountMappingRepository.findCoreProductToFinAccountMapping(shareProductId,
                 PortfolioProductType.SHARES.getValue(), accountMappingTypeId);
-        /*****
+        /*
          * Get more specific mappings for Charges and penalties (based on the actual charge /penalty coupled with the
          * loan product). Note the income from fees and income from penalties placeholder ID would be the same for both
          * cash and accrual based accounts
-         *****/
+         */
 
         final ProductToGLAccountMapping chargeSpecificIncomeAccountMapping = this.accountMappingRepository
                 .findProductIdAndProductTypeAndFinancialAccountTypeAndChargeId(shareProductId, PortfolioProductType.SHARES.getValue(),
@@ -1390,6 +1399,15 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
             accountMapping = chargeSpecificIncomeAccountMapping;
         }
         return accountMapping.getGlAccount();
+    }
+
+    /**
+     * Reads GL account mappings without flushing the persistence context first. The mappings are configuration that
+     * posting never changes, so the flush only costs time: on a savings account with many transactions, flushing before
+     * every lookup made posting quadratic in the number of transactions.
+     */
+    private GLAccount readMappingWithoutFlush(final Supplier<GLAccount> lookup) {
+        return flushModeHandler.withFlushMode(FlushModeType.COMMIT, lookup);
     }
 
     private boolean isOrganizationAccount(final int accountMappingTypeId) {
@@ -1436,9 +1454,11 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
     @Override
     public void createDebitJournalEntryOrReversalForClientChargePayments(final Office office, final String currencyCode,
             final Long clientId, final Long transactionId, final LocalDate transactionDate, final BigDecimal amount,
-            final Boolean isReversal) {
+            final Boolean isReversal, final boolean savingsFunded) {
         final GLAccount account = financialActivityAccountRepository
-                .findByFinancialActivityTypeWithNotFoundDetection(FinancialActivity.ASSET_FUND_SOURCE.getValue()).getGlAccount();
+                .findByFinancialActivityTypeWithNotFoundDetection(
+                        (savingsFunded ? FinancialActivity.LIABILITY_TRANSFER : FinancialActivity.ASSET_FUND_SOURCE).getValue())
+                .getGlAccount();
         if (isReversal) {
             createCreditJournalEntryForClientPayments(office, currencyCode, account, clientId, transactionId, transactionDate, amount);
         } else {
@@ -1480,6 +1500,16 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
             businessEventNotifierService.notifyPostBusinessEvent(new WorkingCapitalLoanJournalEntryCreatedBusinessEvent(savedJournalEntry));
         }
         return savedJournalEntry;
+    }
+
+    /**
+     * Persists a savings journal entry without flushing it. No business event is raised for savings entries, and
+     * nothing reads their IDs during posting, so they are flushed together when posting for the account is done (see
+     * {@code JournalEntryWritePlatformServiceImpl#createJournalEntriesForSavings}). A flush per entry re-scanned the
+     * savings account and all its transactions each time, which made posting quadratic in the number of transactions.
+     */
+    private void persistSavingsJournalEntry(final JournalEntry journalEntry) {
+        this.glJournalEntryRepository.save(journalEntry);
     }
 
     private void createJournalEntriesForLoanChargesInternal(final Office office, final String currencyCode, final int accountMappingTypeId,

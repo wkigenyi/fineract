@@ -132,7 +132,14 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
             }
             // Logic for Interest Payment Waiver
             else if (transactionType.isInterestPaymentWaiver() || transactionType.isInterestRefund()) {
-                createJournalEntriesForInterestPaymentWaiverOrInterestRefund(loanDTO, loanTransactionDTO, office);
+                createJournalEntriesForIncomeReducingCredit(loanDTO, loanTransactionDTO, office,
+                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(),
+                        AccrualAccountsForLoan.INCOME_FROM_CHARGE_OFF_INTEREST.getValue());
+            }
+            // Logic for Fee Refund
+            else if (transactionType.isFeeRefund()) {
+                createJournalEntriesForIncomeReducingCredit(loanDTO, loanTransactionDTO, office,
+                        AccrualAccountsForLoan.INCOME_FROM_FEES.getValue(), AccrualAccountsForLoan.INCOME_FROM_CHARGE_OFF_FEES.getValue());
             }
             // Handle Capitalized Income
             if (transactionType.isCapitalizedIncome()) {
@@ -790,8 +797,13 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
         }
     }
 
-    private void createJournalEntriesForInterestPaymentWaiverOrInterestRefund(LoanDTO loanDTO, LoanTransactionDTO loanTransactionDTO,
-            Office office) {
+    /**
+     * Interest payment waiver, interest refund and fee refund reduce the income (debit) and the receivables /
+     * overpayment (credit), or the charge-off income on a charged-off loan. Both accounts depend on the transaction
+     * type.
+     */
+    private void createJournalEntriesForIncomeReducingCredit(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO,
+            final Office office, final Integer debitAccountType, final Integer chargeOffCreditAccountType) {
         final Long loanProductId = loanDTO.getLoanProductId();
         final Long loanId = loanDTO.getLoanId();
         final String currencyCode = loanDTO.getCurrencyCode();
@@ -812,61 +824,56 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
             // ChargeOFF
             // principal payment
             if (MathUtil.isGreaterThanZero(principalAmount)) {
-                populateCreditDebitMaps(loanProductId, principalAmount, paymentTypeId,
-                        AccrualAccountsForLoan.INCOME_FROM_CHARGE_OFF_INTEREST.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
+                populateCreditDebitMaps(loanProductId, principalAmount, paymentTypeId, chargeOffCreditAccountType, debitAccountType,
+                        glAccountBalanceHolder);
             }
             // interest payment
             if (MathUtil.isGreaterThanZero(interestAmount)) {
-                populateCreditDebitMaps(loanProductId, interestAmount, paymentTypeId,
-                        AccrualAccountsForLoan.INCOME_FROM_CHARGE_OFF_INTEREST.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
+                populateCreditDebitMaps(loanProductId, interestAmount, paymentTypeId, chargeOffCreditAccountType, debitAccountType,
+                        glAccountBalanceHolder);
             }
             // handle fees payment
             if (MathUtil.isGreaterThanZero(feesAmount)) {
-                populateCreditDebitMaps(loanProductId, feesAmount, paymentTypeId,
-                        AccrualAccountsForLoan.INCOME_FROM_CHARGE_OFF_INTEREST.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
+                populateCreditDebitMaps(loanProductId, feesAmount, paymentTypeId, chargeOffCreditAccountType, debitAccountType,
+                        glAccountBalanceHolder);
             }
 
             // handle penalty payment
             if (MathUtil.isGreaterThanZero(penaltiesAmount)) {
-                populateCreditDebitMaps(loanProductId, penaltiesAmount, paymentTypeId,
-                        AccrualAccountsForLoan.INCOME_FROM_CHARGE_OFF_INTEREST.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
-            }
-            // handle overpayment
-            if (MathUtil.isGreaterThanZero(overPayment)) {
-                populateCreditDebitMaps(loanProductId, overPayment, paymentTypeId, AccrualAccountsForLoan.OVERPAYMENT.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
-            }
-        } else {
-            // principal payment
-            if (MathUtil.isGreaterThanZero(principalAmount)) {
-                populateCreditDebitMaps(loanProductId, principalAmount, paymentTypeId, AccrualAccountsForLoan.LOAN_PORTFOLIO.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
-            }
-            // interest payment
-            if (MathUtil.isGreaterThanZero(interestAmount)) {
-                populateCreditDebitMaps(loanProductId, interestAmount, paymentTypeId, AccrualAccountsForLoan.INTEREST_RECEIVABLE.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
-            }
-            // handle fees payment
-            if (MathUtil.isGreaterThanZero(feesAmount)) {
-                populateCreditDebitMaps(loanProductId, feesAmount, paymentTypeId, AccrualAccountsForLoan.FEES_RECEIVABLE.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
-            }
-
-            // handle penalty payment
-            if (MathUtil.isGreaterThanZero(penaltiesAmount)) {
-                populateCreditDebitMaps(loanProductId, penaltiesAmount, paymentTypeId,
-                        AccrualAccountsForLoan.PENALTIES_RECEIVABLE.getValue(), AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(),
+                populateCreditDebitMaps(loanProductId, penaltiesAmount, paymentTypeId, chargeOffCreditAccountType, debitAccountType,
                         glAccountBalanceHolder);
             }
             // handle overpayment
             if (MathUtil.isGreaterThanZero(overPayment)) {
                 populateCreditDebitMaps(loanProductId, overPayment, paymentTypeId, AccrualAccountsForLoan.OVERPAYMENT.getValue(),
-                        AccrualAccountsForLoan.INTEREST_ON_LOANS.getValue(), glAccountBalanceHolder);
+                        debitAccountType, glAccountBalanceHolder);
+            }
+        } else {
+            // principal payment
+            if (MathUtil.isGreaterThanZero(principalAmount)) {
+                populateCreditDebitMaps(loanProductId, principalAmount, paymentTypeId, AccrualAccountsForLoan.LOAN_PORTFOLIO.getValue(),
+                        debitAccountType, glAccountBalanceHolder);
+            }
+            // interest payment
+            if (MathUtil.isGreaterThanZero(interestAmount)) {
+                populateCreditDebitMaps(loanProductId, interestAmount, paymentTypeId, AccrualAccountsForLoan.INTEREST_RECEIVABLE.getValue(),
+                        debitAccountType, glAccountBalanceHolder);
+            }
+            // handle fees payment
+            if (MathUtil.isGreaterThanZero(feesAmount)) {
+                populateCreditDebitMaps(loanProductId, feesAmount, paymentTypeId, AccrualAccountsForLoan.FEES_RECEIVABLE.getValue(),
+                        debitAccountType, glAccountBalanceHolder);
+            }
+
+            // handle penalty payment
+            if (MathUtil.isGreaterThanZero(penaltiesAmount)) {
+                populateCreditDebitMaps(loanProductId, penaltiesAmount, paymentTypeId,
+                        AccrualAccountsForLoan.PENALTIES_RECEIVABLE.getValue(), debitAccountType, glAccountBalanceHolder);
+            }
+            // handle overpayment
+            if (MathUtil.isGreaterThanZero(overPayment)) {
+                populateCreditDebitMaps(loanProductId, overPayment, paymentTypeId, AccrualAccountsForLoan.OVERPAYMENT.getValue(),
+                        debitAccountType, glAccountBalanceHolder);
             }
         }
         // create credit entries
@@ -1207,10 +1214,6 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
 
     /**
      * Handle chargeback journal entry creation
-     *
-     * @param loanDTO
-     * @param loanTransactionDTO
-     * @param office
      */
     private void createJournalEntriesForChargeback(LoanDTO loanDTO, LoanTransactionDTO loanTransactionDTO, Office office) {
         // loan properties
@@ -1228,12 +1231,16 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
 
         final BigDecimal principalCredited = Objects.isNull(loanTransactionDTO.getPrincipal()) ? BigDecimal.ZERO
                 : loanTransactionDTO.getPrincipal();
+        final BigDecimal interestCredited = Objects.isNull(loanTransactionDTO.getInterest()) ? BigDecimal.ZERO
+                : loanTransactionDTO.getInterest();
         final BigDecimal feeCredited = Objects.isNull(loanTransactionDTO.getFees()) ? BigDecimal.ZERO : loanTransactionDTO.getFees();
         final BigDecimal penaltyCredited = Objects.isNull(loanTransactionDTO.getPenalties()) ? BigDecimal.ZERO
                 : loanTransactionDTO.getPenalties();
 
         final BigDecimal principalPaid = Objects.isNull(loanTransactionDTO.getPrincipalPaid()) ? BigDecimal.ZERO
                 : loanTransactionDTO.getPrincipalPaid();
+        final BigDecimal interestPaid = Objects.isNull(loanTransactionDTO.getInterestPaid()) ? BigDecimal.ZERO
+                : loanTransactionDTO.getInterestPaid();
         final BigDecimal feePaid = Objects.isNull(loanTransactionDTO.getFeePaid()) ? BigDecimal.ZERO : loanTransactionDTO.getFeePaid();
         final BigDecimal penaltyPaid = Objects.isNull(loanTransactionDTO.getPenaltyPaid()) ? BigDecimal.ZERO
                 : loanTransactionDTO.getPenaltyPaid();
@@ -1256,6 +1263,14 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
                     transactionId, transactionDate, principalPaid.subtract(principalCredited));
         }
 
+        if (interestCredited.compareTo(interestPaid) > 0) {
+            helper.createDebitJournalEntryForLoan(office, currencyCode, getInterestAccount(loanDTO), loanProductId, paymentTypeId, loanId,
+                    transactionId, transactionDate, interestCredited.subtract(interestPaid));
+        } else if (interestCredited.compareTo(interestPaid) < 0) {
+            helper.createCreditJournalEntryForLoan(office, currencyCode, getInterestAccount(loanDTO), loanProductId, paymentTypeId, loanId,
+                    transactionId, transactionDate, interestPaid.subtract(interestCredited));
+        }
+
         if (feeCredited.compareTo(feePaid) > 0) {
             helper.createDebitJournalEntryForLoan(office, currencyCode, getFeeAccount(loanDTO), loanProductId, paymentTypeId, loanId,
                     transactionId, transactionDate, feeCredited.subtract(feePaid));
@@ -1271,6 +1286,14 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
             helper.createCreditJournalEntryForLoan(office, currencyCode, getPenaltyAccount(loanDTO), loanProductId, paymentTypeId, loanId,
                     transactionId, transactionDate, penaltyPaid.subtract(penaltyCredited));
         }
+    }
+
+    private Integer getInterestAccount(LoanDTO loanDTO) {
+        Integer account = AccrualAccountsForLoan.INTEREST_RECEIVABLE.getValue();
+        if (loanDTO.isMarkedAsChargeOff()) {
+            account = AccrualAccountsForLoan.INCOME_FROM_CHARGE_OFF_INTEREST.getValue();
+        }
+        return account;
     }
 
     private Integer getFeeAccount(LoanDTO loanDTO) {
@@ -1301,10 +1324,6 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
 
     /**
      * Debit loan Portfolio and credit Fund source for Disbursement.
-     *
-     * @param loanDTO
-     * @param loanTransactionDTO
-     * @param office
      */
     private void createJournalEntriesForDisbursements(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO,
             final Office office) {
@@ -1361,10 +1380,6 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
      *
      * <b>Penalty Repayment</b>: Debits "Fund Source" and Credits "Receivable Penalties" <br/>
      * <br/>
-     *
-     * @param loanTransactionDTO
-     * @param loanDTO
-     * @param office
      */
     private void createJournalEntriesForRepayments(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO, final Office office,
             final boolean isIncomeFromFee) {
@@ -2007,10 +2022,6 @@ public class AccrualBasedAccountingProcessorForLoan implements AccountingProcess
      * <b>Fees:</b> Debit <i>Fees Receivable</i> and credit <i>Income from Fees</i> <br/>
      *
      * <b>Penalties:</b> Debit <i>Penalties Receivable</i> and credit <i>Income from Penalties</i>
-     *
-     * @param loanDTO
-     * @param loanTransactionDTO
-     * @param office
      */
     private void createJournalEntriesForAccruals(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO, final Office office) {
         // loan properties

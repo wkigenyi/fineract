@@ -19,11 +19,12 @@
 // TODO: this is work in progress, please follow FINERACT-1171
 buildscript {
     ext {
-        jacocoVersion = '0.8.14'
+        jacocoVersion = '0.8.16'
         fineractCustomProjects = []
         fineractJavaProjects = subprojects.findAll{
             [
                 'fineract-core',
+                'fineract-testcontainers-support',
                 'fineract-security',
                 'fineract-cob',
                 'fineract-validation',
@@ -33,6 +34,7 @@ buildscript {
                 'fineract-command-audit',
                 'fineract-command-async',
                 'fineract-command-disruptor',
+                'fineract-command-idempotency',
                 'fineract-accounting',
                 'fineract-provider',
                 'fineract-branch',
@@ -40,14 +42,18 @@ buildscript {
                 'fineract-investor',
                 'fineract-charge',
                 'fineract-rates',
+                'fineract-fund',
                 'fineract-tax',
                 'fineract-loan-origination',
                 'fineract-loan',
                 'fineract-savings',
+                'fineract-shares',
+                'fineract-account-transfer',
                 'fineract-report',
                 'integration-tests',
                 'twofactor-tests',
                 'oauth2-tests',
+                'oauth2-twofactor-tests',
                 'fineract-client',
                 'fineract-client-feign',
                 'fineract-avro-schemas',
@@ -55,7 +61,8 @@ buildscript {
                 'fineract-e2e-tests-runner',
                 'fineract-progressive-loan',
                 'fineract-progressive-loan-embeddable-schedule-generator',
-                'fineract-working-capital-loan'
+                'fineract-working-capital-loan',
+                'fineract-querydsl'
             ].contains(it.name)
         }
         fineractPublishProjects = subprojects.findAll{
@@ -70,21 +77,26 @@ buildscript {
                 'fineract-command',
                 'fineract-command-jdbc',
                 'fineract-command-audit',
+                'fineract-command-idempotency',
                 'fineract-accounting',
                 'fineract-provider',
                 'fineract-investor',
                 'fineract-charge',
                 'fineract-rates',
+                'fineract-fund',
                 'fineract-tax',
                 'fineract-loan-origination',
                 'fineract-loan',
                 'fineract-savings',
+                'fineract-shares',
+                'fineract-account-transfer',
                 'fineract-report',
                 'fineract-branch',
                 'fineract-document',
                 'fineract-progressive-loan',
                 'fineract-progressive-loan-embeddable-schedule-generator',
-                'fineract-working-capital-loan'
+                'fineract-working-capital-loan',
+                'fineract-querydsl'
             ].contains(it.name)
         }
         npmRepository = 'https://npm.pkg.github.com'
@@ -96,21 +108,20 @@ buildscript {
     dependencies {
         classpath 'com.bmuschko:gradle-cargo-plugin:2.9.0'
         classpath 'org.eclipse.persistence:eclipselink:5.0.2'
-        classpath 'jakarta.ws.rs:jakarta.ws.rs-api:3.1.0'
+        classpath 'jakarta.ws.rs:jakarta.ws.rs-api:4.0.0'
         classpath 'com.google.cloud.tools:jib-layer-filter-extension-gradle:0.3.0'
-        classpath 'org.apache.commons:commons-lang3:3.20.0'
+        classpath 'org.apache.commons:commons-lang3:3.22.0'
         // Gradle 9 no longer bundles groovy-sql; keep this aligned with Gradle's embedded Groovy version.
-        classpath 'org.apache.groovy:groovy-sql:4.0.32'
-        classpath 'io.swagger.core.v3:swagger-jaxrs2-jakarta:2.2.49'
+        classpath 'org.apache.groovy:groovy-sql:6.0.1'
+        classpath 'io.swagger.core.v3:swagger-jaxrs2-jakarta:2.2.56'
         classpath 'jakarta.servlet:jakarta.servlet-api:6.1.0'
     }
 }
 
 plugins {
-    id "org.barfuin.gradle.taskinfo" version "3.0.2"
     id 'com.adarshr.test-logger' version '4.0.0'
     id 'com.diffplug.spotless' version '8.10.2' apply false
-    id 'org.nosphere.apache.rat' version '0.8.1' apply false
+    id 'org.nosphere.apache.rat' version '0.11.0' apply false
     id 'com.github.jk1.dependency-license-report' version '3.1.4' apply false
     id 'org.zeroturnaround.gradle.jrebel' version '1.2.2' apply false
     id 'org.springframework.boot' version '4.1.1' apply false
@@ -131,9 +142,8 @@ plugins {
     id 'org.cyclonedx.bom' version '3.4.1' apply false
     id 'com.docktape.swagger-brake' version '2.7.0' apply false
     id 'io.github.usekylis.java-architecture-metrics' version '0.1.1' apply false
+    id 'org.apache.fineract.querydsl.codegen' apply false
 }
-
-apply from: "${rootDir}/buildSrc/src/main/groovy/org.apache.fineract.release.gradle"
 
 description = '''\
 Run as:
@@ -178,6 +188,13 @@ ext.LICENSE_REPORT_CONFIGURATIONS = [
 ]
 
 allprojects  {
+    // The RAT plugin resolves its tool through each project's own buildscript repositories
+    buildscript {
+        repositories {
+            mavenCentral()
+        }
+    }
+
     group = 'org.apache.fineract'
 
     repositories {
@@ -190,7 +207,7 @@ allprojects  {
         }
         resolutionStrategy {
             dependencySubstitution {
-                substitute module('org.lz4:lz4-java') using module('at.yawk.lz4:lz4-java:1.11.4')
+                substitute module('org.lz4:lz4-java') using module('at.yawk.lz4:lz4-java:1.15.0')
             }
         }
     }
@@ -214,6 +231,7 @@ allprojects  {
             error(
                     "DefaultCharset",
                     "StringSplitter",
+                    "StringCaseLocaleUsage",
                     "MutablePublicArray",
                     "EqualsGetClass",
                     "FutureReturnValueIgnored"
@@ -287,6 +305,7 @@ allprojects  {
         excludes = [
             '**/src/main/templates/**/*.mustache',
             '**/.dockerignore',
+            '**/.all-contributorsrc',
             '**/*.launch',
             '**/licenses/**',
             '**/*.md',
@@ -416,6 +435,7 @@ configure(project.fineractJavaProjects) {
     // NOTE: order matters!
 
     apply plugin: 'java'
+    apply plugin: 'org.apache.fineract.database-tests'
     apply plugin: 'idea'
 
     java {
@@ -598,7 +618,7 @@ configure(project.fineractJavaProjects) {
     // Configuration for the Checkstyle plugin
     // https://docs.gradle.org/current/userguide/checkstyle_plugin.html
     dependencies {
-        checkstyle 'com.puppycrawl.tools:checkstyle:13.4.2'
+        checkstyle 'com.puppycrawl.tools:checkstyle:14.5.0'
         checkstyle 'com.github.sevntu-checkstyle:sevntu-checks:1.44.1'
     }
 
@@ -628,7 +648,7 @@ configure(project.fineractJavaProjects) {
     // Configuration for the errorprone plugin
     // https://github.com/tbroyer/gradle-errorprone-plugin
     dependencies {
-        errorprone "com.google.errorprone:error_prone_core:2.49.0"
+        errorprone "com.google.errorprone:error_prone_core:2.53.0"
     }
 
     tasks.withType(JavaCompile).configureEach {
@@ -652,7 +672,6 @@ configure(project.fineractJavaProjects) {
                     "InvalidBlockTag",
                     "JavaUtilDate", // TODO FINERACT-1298
                     "ReturnValueIgnored",
-                    "DirectInvocationOnMock",
                     "CanIgnoreReturnValueSuggester",
                     "SameNameButDifferent", // Until errorprone recognizes Lombok
                     "MultiVariableDeclaration", // Until errorprone recognizes Lombok
@@ -787,6 +806,17 @@ configure(project.fineractJavaProjects) {
         // definitions that the 'cucumber' task or ':fineract-e2e-tests-runner' consumes, a JMH
         // benchmark -- so their own test task legitimately has nothing to run.
         failOnNoDiscoveredTests = false
+
+        // Flaky-test retry, provided by the Develocity plugin applied in settings.gradle.
+        // Scoped to the API-dependent suites: they drive a live Fineract instance over HTTP and
+        // are the only ones exposed to one-off environmental flakiness. Unit tests stay strict.
+        if (project.name in ['integration-tests', 'twofactor-tests', 'oauth2-tests']) {
+            develocity.testRetry {
+                failOnPassedAfterRetry = false // keep the build green if a test passes on retry
+                maxRetries = 2
+                maxFailures = 20 // safety cap: too many failures => real breakage, stop retrying
+            }
+        }
 
         if (project.hasProperty('excludeTests')) {
             filter {

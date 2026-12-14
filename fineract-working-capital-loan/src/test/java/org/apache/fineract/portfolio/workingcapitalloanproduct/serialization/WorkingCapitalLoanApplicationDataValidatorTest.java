@@ -429,6 +429,30 @@ class WorkingCapitalLoanApplicationDataValidatorTest {
         assertDoesNotThrow(() -> validator.validateForCreate(jsonCommand(withGraceDaysAndStartTypes(createBaseJsonObject()).toString())));
     }
 
+    /** Ids are longs: one beyond the int range used to fail Integer.parseInt and surface as HTTP 500. */
+    @Test
+    void delinquencyBucketOverride_WithAnIdBeyondTheIntRange_ShouldPassValidation() {
+        stubOverrides(true, false);
+        final JsonObject json = createBaseJsonObject();
+        json.addProperty(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName, Long.MAX_VALUE);
+        assertDoesNotThrow(() -> validator.validateForCreate(jsonCommand(json.toString())));
+    }
+
+    @Test
+    void delinquencyBucketOverride_WithZero_ShouldReportNotGreaterThanZero() {
+        stubOverrides(true, false);
+        final JsonObject json = createBaseJsonObject();
+        json.addProperty(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName, 0);
+        assertCreateCodes(json, WCL + WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName + ".not.greater.than.zero");
+    }
+
+    @Test
+    void fundId_WithAnIdBeyondTheIntRange_ShouldPassValidation() {
+        final JsonObject json = createBaseJsonObject();
+        json.addProperty(WorkingCapitalLoanConstants.fundIdParameterName, Long.MAX_VALUE);
+        assertDoesNotThrow(() -> validator.validateForCreate(jsonCommand(json.toString())));
+    }
+
     /** Each switch gates only its own pair: the delinquency switch does not open the breach fields. */
     @Test
     void graceDaysAndStartTypes_WhenOnlyDelinquencyOverrideIsAllowed_ShouldRejectOnlyTheBreachOnes() {
@@ -514,9 +538,8 @@ class WorkingCapitalLoanApplicationDataValidatorTest {
     /** YEARS used to be accepted on products, so a stored one must fail on the frequency, not as uncalculable. */
     @Test
     void tpvLoan_OnAProductStillStoringYears_ShouldReportTheFrequencyType() {
-        stubProduct(WorkingCapitalPaymentAmountCalculationStrategy.TPV, null, null, null);
-        final WorkingCapitalLoanProductRelatedDetail relatedDetail = productRepository.findById(PRODUCT_ID).orElseThrow()
-                .getRelatedDetail();
+        final WorkingCapitalLoanProduct product = stubProduct(WorkingCapitalPaymentAmountCalculationStrategy.TPV, null, null, null);
+        final WorkingCapitalLoanProductRelatedDetail relatedDetail = product.getRelatedDetail();
         when(relatedDetail.getRepaymentFrequencyType()).thenReturn(WorkingCapitalLoanPeriodFrequencyType.YEARS);
         assertCreateCodes(createBaseJsonObject(), WCL + "repaymentFrequencyType.invalid.period.frequency.type");
     }
@@ -567,18 +590,18 @@ class WorkingCapitalLoanApplicationDataValidatorTest {
     }
 
     private void stubFrequencyOverridableProduct() {
-        stubProduct(WorkingCapitalPaymentAmountCalculationStrategy.TPV, null, null, null);
+        final WorkingCapitalLoanProduct product = stubProduct(WorkingCapitalPaymentAmountCalculationStrategy.TPV, null, null, null);
         final WorkingCapitalLoanProductConfigurableAttributes config = org.mockito.Mockito
                 .mock(WorkingCapitalLoanProductConfigurableAttributes.class);
         lenient().when(config.isPeriodPaymentFrequency()).thenReturn(true);
         lenient().when(config.isPeriodPaymentFrequencyType()).thenReturn(true);
-        when(productRepository.findById(PRODUCT_ID).orElseThrow().getConfigurableAttributes()).thenReturn(config);
+        when(product.getConfigurableAttributes()).thenReturn(config);
     }
 
     private static final String WCL = "validation.msg." + WorkingCapitalLoanConstants.WCL_RESOURCE_NAME + ".";
 
-    private void stubProduct(final WorkingCapitalPaymentAmountCalculationStrategy strategy, final BigDecimal paymentAmount,
-            final BigDecimal minPaymentAmount, final BigDecimal maxPaymentAmount) {
+    private WorkingCapitalLoanProduct stubProduct(final WorkingCapitalPaymentAmountCalculationStrategy strategy,
+            final BigDecimal paymentAmount, final BigDecimal minPaymentAmount, final BigDecimal maxPaymentAmount) {
         final WorkingCapitalLoanProduct product = createMockProduct();
         final WorkingCapitalLoanProductRelatedDetail relatedDetail = org.mockito.Mockito.mock(WorkingCapitalLoanProductRelatedDetail.class);
         lenient().when(relatedDetail.getPaymentAmountCalculationStrategy()).thenReturn(strategy);
@@ -592,6 +615,7 @@ class WorkingCapitalLoanApplicationDataValidatorTest {
                         BigDecimal.valueOf(0.5), BigDecimal.valueOf(2.0), null, null, minPaymentAmount, maxPaymentAmount));
         lenient().when(product.getCurrency()).thenReturn(new MonetaryCurrency("USD", 2, null));
         lenient().when(productRepository.findById(PRODUCT_ID)).thenReturn(Optional.of(product));
+        return product;
     }
 
     private JsonObject paymentAmountJsonObject(final BigDecimal paymentAmount) {

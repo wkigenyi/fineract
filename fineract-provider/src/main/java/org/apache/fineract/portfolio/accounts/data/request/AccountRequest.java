@@ -56,4 +56,10 @@ public class AccountRequest implements Serializable {
     private String currencyCode;
     private String applicationDate;
     private Boolean useSavings;
+    private Long paymentTypeId;
+    private String accountNumber;
+    private String checkNumber;
+    private String routingCode;
+    private String receiptNumber;
+    private String bankNumber;
 }

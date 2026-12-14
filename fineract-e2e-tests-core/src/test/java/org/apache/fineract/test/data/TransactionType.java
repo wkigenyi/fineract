@@ -42,6 +42,7 @@ public enum TransactionType {
     BUY_DOWN_FEE_ADJUSTMENT("buyDownFeeAdjustment"), //
     BUY_DOWN_FEE_AMORTIZATION("buyDownFeeAmortization"), //
     INTEREST_REFUND("interestRefund"), //
+    FEE_REFUND("feeRefund"), //
     WRITE_OFF("writeOff"), //
     RECOVERY_REPAYMENT("recoveryRepayment"), //
     WAIVE_CHARGES("waiveCharges"), //
@@ -51,6 +52,9 @@ public enum TransactionType {
     DISCOUNT_FEE_AMORTIZATION_ADJUSTMENT("discountFeeAmortizationAdjustment"), //
     CONTRACT_TERMINATION("contractTermination"), //
     LOAN_WITHDRAWAL("loanWithdrawal"), //
+    DEFERRED_CHARGE("deferredCharge"), //
+    DEFERRED_CHARGE_AMORTIZATION("deferredChargeAmortization"), //
+    DEFERRED_CHARGE_AMORTIZATION_ADJUSTMENT("deferredChargeAmortizationAdjustment"), //
     ;
 
     public final String value;

@@ -7297,7 +7297,7 @@ gAEAOg13B6R/SAgAAAAASUVORK5CYII=
 						<dd>
 							String <span>optional</span> one of <span>octet or inline_octet</span>
 						</dd>
-						<dd>The query parameter overrides the <span>"Accept" Header</span> and sets the Media Type to "application/octet-stream" <br/>
+						<dd>The query parameter overrides the <span>"Accept" Header</span> and requests binary image content. The response Content-Type is the image's media type (for example, image/png). <br/>
 						<span><b>octet :</b></span> Returns the image binary file as an attachment. The <span>Content-Disposition</span> header is set to <span>attachment;filename=somefile.ext</span> <br/>
 						<span><b>inline_octet :</b></span>The <span>Content-Disposition</span> header is set to <span>inline;filename=somefile.ext</span>
 						</dd>
@@ -22970,7 +22970,7 @@ Content-Type: application/json
 	            e.g. 6 <b>Months</b></td></tr>
 
 	            <tr class=alt><td>withdrawalFeeForTransfers</td></tr>
-	            <tr><td class=fielddesc><b>Optional</b>: Used along with <i>withdrawalFeeAmount</i> to indicate whether the withdrawal fee should be applied on the account for account transfers .</td></tr>
+	            <tr><td class=fielddesc><b>Optional</b>: Indicates whether the withdrawal fee charge should be applied on the account for account transfers.</td></tr>
 
 				<tr class=alt><td>accountingRule</td></tr>
 	            <tr>
@@ -24310,7 +24310,7 @@ Request Body:
             <table class=matrixHeading>
                 <tr class="matrixHeadingBG"><td><div class="fineractHeading2">Optional Fields</div></td></tr>
                 <tr class=alt><td>sharesIssued, minimumShares, maximumShares, minimumActivePeriodForDividends, minimumactiveperiodFrequencyType,
-				lockinPeriodFrequency, lockinPeriodFrequencyType, marketPricePeriods, chargesSelected</tr>
+				lockinPeriodFrequency, lockinPeriodFrequencyType, marketPricePeriods, chargesSelected, paymentChannelToFundSourceMappings</tr>
             </table>
         </div>
         <div class="method-example">
@@ -26373,7 +26373,7 @@ Content-Type: application/json
 	        <br/>
 	        <table class=matrixHeading>
 	            <tr class="matrixHeadingBG"><td><div class="fineractHeading2">Optional Fields</div></td></tr>
-	            <tr class=alt><td>accountNo, externalId</td></tr>
+	            <tr class=alt><td>accountNo, externalId, paymentTypeId, accountNumber, checkNumber, routingCode, receiptNumber, bankNumber</td></tr>
 	        </table>
 	        <br/>
 	        <table class=matrixHeading>
@@ -26602,6 +26602,15 @@ Request Body:
                 </tr>
             </table>
             <br />
+            <table class=matrixHeading>
+                <tr class="matrixHeadingBG">
+                    <td><div class="fineractHeading2">Optional Fields</div></td>
+                </tr>
+                <tr class=alt>
+                    <td>note, paymentTypeId, accountNumber, checkNumber, routingCode, receiptNumber, bankNumber</td>
+                </tr>
+            </table>
+            <br />
 
 	    </div>
 	    <div class="method-example">
@@ -26655,6 +26664,15 @@ Request Body:
                 </tr>
                 <tr class=alt>
                     <td>dateFormat,locale,requestedDate, requestedShares</td>
+                </tr>
+            </table>
+            <br />
+            <table class=matrixHeading>
+                <tr class="matrixHeadingBG">
+                    <td><div class="fineractHeading2">Optional Fields</div></td>
+                </tr>
+                <tr class=alt>
+                    <td>paymentTypeId, accountNumber, checkNumber, routingCode, receiptNumber, bankNumber</td>
                 </tr>
             </table>
             <br />
@@ -26770,6 +26788,15 @@ Request Body:
                 </tr>
                 <tr class=alt>
                     <td>dateFormat,locale,requestedDate,requestedShares</td>
+                </tr>
+            </table>
+            <br />
+            <table class=matrixHeading>
+                <tr class="matrixHeadingBG">
+                    <td><div class="fineractHeading2">Optional Fields</div></td>
+                </tr>
+                <tr class=alt>
+                    <td>paymentTypeId, accountNumber, checkNumber, routingCode, receiptNumber, bankNumber</td>
                 </tr>
             </table>
             <br />
@@ -27370,7 +27397,7 @@ No Request Body:
 	            e.g. 6 <b>Months</b></td></tr>
 
 	            <tr class=alt><td>withdrawalFeeForTransfers</td></tr>
-	            <tr><td class=fielddesc><b>Optional</b>: Used along with <i>withdrawalFeeAmount</i> to indicate whether the withdrawal fee should be applied on the account for account transfers .</td></tr>
+	            <tr><td class=fielddesc><b>Optional</b>: Indicates whether the withdrawal fee charge should be applied on the account for account transfers.</td></tr>
 
 	            <tr class=alt><td>allowOverdraft</td></tr>
 	            <tr><td class=fielddesc><b>Optional</b>: If provided, depending on the value mark the savings account as overdraft account </td></tr>
@@ -34871,6 +34898,9 @@ No Request Body:
 				<tr class=alt><td>recurrenceOnMonthDay</td></tr>
 				<tr><td class=fielddesc>The Month and Day of recurrence. Must be provided if the <b>recurrenceFrequency</b> is monthly or yearly</td></tr>
 
+				<tr class=alt><td>allowPartialTransfer</td></tr>
+				<tr><td class=fielddesc>Defaults to false. When true and the from account is a savings account, a run whose amount and withdrawal fee the account cannot cover transfers what it can cover, and the run history records it with status <b>partial</b> instead of <b>success</b>. The run still counts for its date: a periodic instruction does not retry the shortfall before its next due date, while an "As per dues" instruction picks up the remaining dues on its next run. When nothing can be covered, the run fails as it does without this option.</td></tr>
+
 
 			</table>
 	    </div>
@@ -35754,7 +35784,8 @@ No Request Body:
 	"locale":"en",
 	"dateFormat":"dd MMMM yyyy",
 	"recurrenceOnMonthDay":"02 April",
-	"monthDayFormat":"dd MMMM"
+	"monthDayFormat":"dd MMMM",
+	"allowPartialTransfer":false
 }
 	        </code>
 	        <code class="method-response">
@@ -35779,14 +35810,16 @@ No Request Body:
 Content-Type: application/json
 No Request Body:
 {
-	"recurrenceInterval":"2"
+	"recurrenceInterval":"2",
+	"allowPartialTransfer":true
 }
 	        </code>
 	        <code class="method-response">
 {
 	"resourceId":20,
 	"changes":{
-		"recurrenceInterval":2
+		"recurrenceInterval":2,
+		"allowPartialTransfer":true
 	}
 }
 	        </code>
@@ -36110,6 +36143,11 @@ No Request Body:
   "recurrenceInterval": 1,
   "recurrenceOnMonthDay": [
     4,
+    3
+  ],
+  "lastRunDate": [
+    2014,
+    5,
     3
   ]
 }
@@ -37178,7 +37216,7 @@ Request Body:
 			<div class="method-section">
 				<div class="method-description">
 					<h4>Update Entry in Data Table (One to Many)</h4>
-					<p>Updates the row (if it exists) of the data table.</p>
+					<p>Updates the row (if it exists) of the data table. A data table that is one-to-one with the application table refuses an entry id.</p>
 				</div>
 				<div class="method-example">
 					<code class="method-declaration">
@@ -37236,8 +37274,9 @@ Request Body:
 			<div class="method-section">
 				<div class="method-description">
 					<h4>Delete Entry in Datatable (One to Many)</h4>
-					<p>Deletes the entry (if it exists) for data tables that are
-						one to many with the application table.</p>
+					<p>Deletes the entry for data tables that are one to many with the application table.
+						An entry that does not belong to apptableId is not found. A data table that is
+						one-to-one with the application table refuses an entry id.</p>
 				</div>
 				<div class="method-example">
 					<code class="method-declaration">
@@ -41033,6 +41072,15 @@ No Request Body:
                         	products etc shall be excluded)
                         	<br/>
                         	Set to "false" by default if not passed in explicity
+                        </dd>
+                        <dt>entrySource</dt>
+                        <dd>
+                            String <span>optional</span>
+                        </dd>
+                        <dd>MANUAL returns manual entries, their reversals and opening
+                            balances; SYSTEM returns the entries posted by the system.
+                            Any other value is rejected. Combined with
+                            manualEntriesOnly=true, SYSTEM returns no entries.
                         </dd>
                         <dt>fromDate</dt>
                         <dd>
@@ -52177,7 +52225,7 @@ GET https://DomainName/api/v1/self/loanproducts/{productId}?clientId={clientId}
 	            e.g. 6 <b>Months</b></td></tr>
 
 	            <tr class=alt><td>withdrawalFeeForTransfers</td></tr>
-	            <tr><td class=fielddesc><b>Optional</b>: Used along with <i>withdrawalFeeAmount</i> to indicate whether the withdrawal fee should be applied on the account for account transfers .</td></tr>
+	            <tr><td class=fielddesc><b>Optional</b>: Indicates whether the withdrawal fee charge should be applied on the account for account transfers.</td></tr>
 
 				<tr class=alt><td>accountingRule</td></tr>
 	            <tr>

@@ -48,6 +48,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -64,11 +71,14 @@ import org.apache.fineract.client.models.GetBalance;
 import org.apache.fineract.client.models.GetCodeValuesDataResponse;
 import org.apache.fineract.client.models.GetDisbursementDetail;
 import org.apache.fineract.client.models.GetJournalEntriesTransactionIdResponse;
+import org.apache.fineract.client.models.GetOfficesResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanChargePaidByData;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanProductsProductIdResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanTransactionIdResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanTransactionsResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoansLoanIdResponse;
+import org.apache.fineract.client.models.GetWorkingCapitalLoansPagedResponse;
+import org.apache.fineract.client.models.GetWorkingCapitalLoansTemplateResponse;
 import org.apache.fineract.client.models.JournalEntryTransactionItem;
 import org.apache.fineract.client.models.LoanTransactionEnumData;
 import org.apache.fineract.client.models.MarkWorkingCapitalLoanAsFraudRequest;
@@ -77,6 +87,7 @@ import org.apache.fineract.client.models.PostClientsRequest;
 import org.apache.fineract.client.models.PostClientsResponse;
 import org.apache.fineract.client.models.PostCodeValueDataResponse;
 import org.apache.fineract.client.models.PostCodeValuesDataRequest;
+import org.apache.fineract.client.models.PostOfficesResponse;
 import org.apache.fineract.client.models.PostWorkingCapitalLoanProductsRequest;
 import org.apache.fineract.client.models.PostWorkingCapitalLoanProductsResponse;
 import org.apache.fineract.client.models.PostWorkingCapitalLoanTransactionsPaymentDetailRequest;
@@ -114,6 +125,7 @@ import org.apache.fineract.test.factory.WorkingCapitalRequestFactory;
 import org.apache.fineract.test.helper.BusinessDateHelper;
 import org.apache.fineract.test.helper.CodeHelper;
 import org.apache.fineract.test.helper.ErrorMessageHelper;
+import org.apache.fineract.test.helper.PageReader;
 import org.apache.fineract.test.helper.Utils;
 import org.apache.fineract.test.helper.WorkingCapitalScheduleMatcher;
 import org.apache.fineract.test.helper.WorkingCapitalTenantDateHelper;
@@ -130,9 +142,9 @@ import org.junit.jupiter.api.Assertions;
 public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
 
     private static final String PREPARED_DATATABLE_ENTRIES = "PreparedWorkingCapitalDatatableEntries";
-    private static final String MANDATORY_DATATABLE_ENTRY_ERROR = "error.msg.entry.required.in.datatable.[%s]";
 
     private static final String DATE_FORMAT = "dd MMMM yyyy";
+    private static final String WC_LAST_EXTERNAL_ID_ADJUST_RESPONSE = "wcLastExternalIdAdjustResponse";
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern(DATE_FORMAT);
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern(DATE_FORMAT);
     private static final Long NON_EXISTENT_LOAN_ID = 999_999_999L;
@@ -423,7 +435,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
     private void submitLoanExpectingMandatoryDatatableEntryError(final PostWorkingCapitalLoansRequest loansRequest) {
         final String requiredDatatable = testContext().get(DatatablesStepDef.ENTITY_DATATABLE_CHECK_DATATABLE_NAME);
         assertThat(requiredDatatable).as("Datatable name of the registered entity datatable check").isNotNull();
-        submitLoanExpectingFailure(loansRequest, 403, MANDATORY_DATATABLE_ENTRY_ERROR.formatted(requiredDatatable));
+        submitLoanExpectingFailure(loansRequest, 403, "error.msg.entry.required.in.datatable.[%s]".formatted(requiredDatatable));
     }
 
     private void submitLoanExpectingFailure(final PostWorkingCapitalLoansRequest loansRequest, final int expectedStatus,
@@ -764,6 +776,49 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         assertThat(response.getClientId()).as("clientId").isNotNull();
     }
 
+    @Then("Working capital loan details has the client office of the last created office")
+    public void verifyClientOfficeOfLastCreatedOffice() {
+        verifyClientOfficeOfLastCreatedOffice(retrieveLoanDetails(getCreatedLoanId()));
+    }
+
+    @Then("Working capital loan details retrieved by external id has the client office of the last created office")
+    public void verifyClientOfficeOfLastCreatedOfficeByExternalId() {
+        final String loanExternalId = retrieveLoanExternalId(getCreatedLoanId());
+        final GetWorkingCapitalLoansLoanIdResponse response = ok(
+                () -> fineractClient.workingCapitalLoans().retrieveWorkingCapitalLoanByExternalId(loanExternalId));
+        verifyClientOfficeOfLastCreatedOffice(response);
+    }
+
+    @Then("Working capital loan list filtered by client has the client office of the last created office")
+    public void verifyClientOfficeOfLastCreatedOfficeInLoanList() {
+        final GetWorkingCapitalLoansPagedResponse page = ok(
+                () -> fineractClient.workingCapitalLoans().retrieveAllWorkingCapitalLoans(null, null, extractClientId(), null));
+        assertThat(page.getContent()).as("WC loans of the client").hasSize(1);
+        verifyClientOfficeOfLastCreatedOffice(page.getContent().getFirst());
+    }
+
+    @Then("Working capital loan template for the client has no client office fields")
+    public void verifyLoanTemplateHasNoClientOfficeFields() {
+        final Long clientId = extractClientId();
+        final GetWorkingCapitalLoansTemplateResponse template = ok(
+                () -> fineractClient.workingCapitalLoans().retrieveWorkingCapitalLoanTemplate(null, clientId));
+        final GetWorkingCapitalLoansLoanIdResponse loanData = template.getLoanData();
+
+        // the template exposes the client object instead of the flat client fields of loan details
+        assertThat(loanData.getClient().getId()).as("template client.id").isEqualTo(clientId);
+        assertThat(loanData.getClientOfficeId()).as("template clientOfficeId").isNull();
+        assertThat(loanData.getClientOfficeName()).as("template clientOfficeName").isNull();
+    }
+
+    public void verifyClientOfficeOfLastCreatedOffice(final GetWorkingCapitalLoansLoanIdResponse response) {
+        final PostOfficesResponse officeResponse = testContext().get(TestContextKey.OFFICE_CREATE_RESPONSE);
+        assertThat(officeResponse).as("No office was created. Use 'Admin creates a new office' step first.").isNotNull();
+        final GetOfficesResponse office = ok(() -> fineractClient.offices().retrieveOneOffice(officeResponse.getOfficeId()));
+
+        assertThat(response.getClientOfficeId()).as("clientOfficeId").isEqualTo(office.getId());
+        assertThat(response.getClientOfficeName()).as("clientOfficeName").isEqualTo(office.getName());
+    }
+
     @Then("Working capital loan details has annual EIR {string}")
     public void verifyWorkingCapitalLoanDetailsAnnualEir(final String expectedAnnualEir) {
         final GetWorkingCapitalLoansLoanIdResponse response = retrieveLoanDetails(getCreatedLoanId());
@@ -880,6 +935,12 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
 
     @Then("Creating a working capital loan with the following data will result an error {string}:")
     public void creatingWorkingCapitalLoanWithDataWillResultAnError(final String errorMessage, final DataTable table) {
+        creatingWorkingCapitalLoanWithDataIsRejectedWithHttpAndError(400, errorMessage, table);
+    }
+
+    @Then("Creating a working capital loan with the following data is rejected with HTTP {int} and error {string}:")
+    public void creatingWorkingCapitalLoanWithDataIsRejectedWithHttpAndError(final int expectedStatus, final String errorMessage,
+            final DataTable table) {
         final Map<String, String> rawData = table.asMaps().getFirst();
         final Long clientId = extractClientId();
         final Long loanProductId = resolveLoanProductId(rawData.get("LoanProduct"));
@@ -899,7 +960,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         final CallFailedRuntimeException exception = fail(
                 () -> fineractClient.workingCapitalLoans().submitWorkingCapitalLoanApplication(loansRequest));
         testContext().set(TestContextKey.LOAN_CREATE_RESPONSE, exception);
-        assertHttpStatus(exception, 400);
+        assertHttpStatus(exception, expectedStatus);
         assertValidationError(exception, errorMessage);
     }
 
@@ -1311,12 +1372,18 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
 
     @Then("Admin failed to modify working capital loan with delinquencyBucketId {string} and got an error {string}")
     public void adminFailedToModifyWorkingCapitalLoanWithDelinquencyBucketId(final String delinquencyBucketId, final String expectedError) {
+        adminFailedToModifyWorkingCapitalLoanWithDelinquencyBucketIdAndStatus(delinquencyBucketId, 400, expectedError);
+    }
+
+    @Then("Admin failed to modify working capital loan with delinquencyBucketId {string} and got HTTP {int} error {string}")
+    public void adminFailedToModifyWorkingCapitalLoanWithDelinquencyBucketIdAndStatus(final String delinquencyBucketId,
+            final int expectedStatus, final String expectedError) {
         final PutWorkingCapitalLoansLoanIdRequest modifyRequest = workingCapitalLoanRequestFactory.defaultModifyWorkingCapitalLoansRequest()
                 .delinquencyBucketId(delinquencyBucketResolver.resolveBucketId(delinquencyBucketId));
         final CallFailedRuntimeException exception = fail(
                 () -> fineractClient.workingCapitalLoans().modifyWorkingCapitalLoanApplicationById(getCreatedLoanId(), modifyRequest, ""));
         testContext().set(TestContextKey.LOAN_MODIFY_RESPONSE, exception);
-        assertHttpStatus(exception, 400);
+        assertHttpStatus(exception, expectedStatus);
         assertValidationError(exception, expectedError);
     }
 
@@ -2155,7 +2222,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         final Long loanId = loanResponse.getLoanId();
 
         final GetWorkingCapitalLoanTransactionsResponse loanTransactionsResponse = ok(
-                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
+                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
         final GetWorkingCapitalLoanTransactionIdResponse disbursementTransaction = loanTransactionsResponse.getContent().stream()
                 .filter(t -> t.getType() != null && "loanTransactionType.disbursement".equals(t.getType().getCode())
                         && !Boolean.TRUE.equals(t.getReversed()))
@@ -3209,7 +3276,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
     @And("Admin loads discount fee transaction from Working Capital loan for adjustment")
     public void loadDiscountFeeTransactionFromLoanForAdjustment() {
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(getCreatedLoanId()));
+                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, getCreatedLoanId()));
         if (body.getContent() == null || body.getContent().isEmpty()) {
             throw new IllegalStateException("No Working Capital Loan transactions found");
         }
@@ -3226,7 +3293,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
     public void undoLastDiscountFeeAdjustmentWCLoan() {
         final Long loanId = getCreatedLoanId();
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
+                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
         if (body.getContent() == null || body.getContent().isEmpty()) {
             throw new IllegalStateException("No Working Capital Loan transactions found");
         }
@@ -3244,7 +3311,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
     public void undoDiscountFeeAdjustmentByAmountWCLoan(final String adjustmentAmount) {
         final Long loanId = getCreatedLoanId();
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
+                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
         if (body.getContent() == null || body.getContent().isEmpty()) {
             throw new IllegalStateException("No Working Capital Loan transactions found");
         }
@@ -3266,7 +3333,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
     public void undoLastDiscountFeeAdjustmentAlreadyReversedFailure(final int expectedStatus) {
         final Long loanId = getCreatedLoanId();
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
+                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
         if (body.getContent() == null || body.getContent().isEmpty()) {
             throw new IllegalStateException("No Working Capital Loan transactions found");
         }
@@ -3327,7 +3394,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
     public void undoLastDiscountFeeAdjustmentNotActiveLoanFailure(final int expectedStatus) {
         final Long loanId = getCreatedLoanId();
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
+                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
         if (body.getContent() == null || body.getContent().isEmpty()) {
             throw new IllegalStateException("No Working Capital Loan transactions found");
         }
@@ -3868,7 +3935,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         return clientResponse.getClientId();
     }
 
-    private Long resolveLoanProductId(final String loanProductName) {
+    public Long resolveLoanProductId(final String loanProductName) {
         if ("WCLP_DELINQUENCY".equals(loanProductName) || "WCLP_BREACH".equals(loanProductName)) {
             final PostWorkingCapitalLoanProductsResponse response = testContext()
                     .get(TestContextKey.WORKING_CAPITAL_LOAN_PRODUCT_CREATE_RESPONSE);
@@ -4870,10 +4937,57 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         validateRepaymentResponse(response, transactionAmount, transactionDate, loanId);
     }
 
-    @Then("Customer fails to make credit balance refund on {string} with {double} EUR transaction amount backdated outcomes with error message")
-    public void creditBalanceRefundWCLoanFailureBackdated(final String transactionDate, final double transactionAmount) {
-        String errorMessage = ErrorMessageHelper.creditBalanceRefundBackdatedForbiddenFailure();
-        creditBalanceRefundWCLoanFailure(transactionDate, transactionAmount, 400, errorMessage);
+    @When("Customer makes chargeback with {double} transaction amount on the {string}th {string} transaction made on {string} on Working Capital loan")
+    public void makeWorkingCapitalLoanChargeback(final double transactionAmount, final String nthItemStr, final String transactionType,
+            final String transactionDate) {
+        final Long loanId = getCreatedLoanId();
+        final GetWorkingCapitalLoanTransactionIdResponse original = findNthActiveTransaction(loanId, nthItemStr, transactionType,
+                transactionDate);
+        final ExecuteWorkingCapitalLoanTransactionCommandResponse response = ok(
+                () -> fineractClient.workingCapitalLoanTransactions().executeWorkingCapitalLoanTransactionCommandByLoanIdTransactionId(
+                        loanId, original.getId(), "chargeback", buildChargebackRequest(transactionAmount)));
+        assertNotNull(response.getResourceId(), "Chargeback response should carry the id of the chargeback transaction");
+        assertThat(response.getSubResourceId()).as("chargeback response subResourceId").isEqualTo(original.getId());
+    }
+
+    @Then("Initiating a chargeback with {double} transaction amount on the {string}th {string} transaction made on {string} on Working Capital loan results an error with the following data:")
+    public void initiateWorkingCapitalLoanChargebackResultsAnError(final double transactionAmount, final String nthItemStr,
+            final String transactionType, final String transactionDate, final DataTable table) {
+        final Long loanId = getCreatedLoanId();
+        final GetWorkingCapitalLoanTransactionIdResponse original = findNthActiveTransaction(loanId, nthItemStr, transactionType,
+                transactionDate);
+        final ExecuteWorkingCapitalLoanTransactionCommandRequest request = buildChargebackRequest(transactionAmount);
+        final CallFailedRuntimeException exception = fail(() -> fineractClient.workingCapitalLoanTransactions()
+                .executeWorkingCapitalLoanTransactionCommandByLoanIdTransactionId(loanId, original.getId(), "chargeback", request));
+        verifyErrorResponse(exception, table);
+    }
+
+    @Then("Working Capital loan {string}th chargeback made on {string} is linked to the {string}th {string} transaction made on {string} with {string} amount")
+    public void workingCapitalLoanChargebackIsLinkedToOriginal(final String nthChargeback, final String chargebackDate,
+            final String nthOriginal, final String originalType, final String originalDate, final String amount) {
+        final Long loanId = getCreatedLoanId();
+        final GetWorkingCapitalLoanTransactionIdResponse chargeback = findNthActiveTransaction(loanId, nthChargeback, "CHARGEBACK",
+                chargebackDate);
+        final GetWorkingCapitalLoanTransactionIdResponse original = findNthActiveTransaction(loanId, nthOriginal, originalType,
+                originalDate);
+        final GetWorkingCapitalLoanTransactionIdResponse details = ok(() -> fineractClient.workingCapitalLoanTransactions()
+                .retrieveWorkingCapitalLoanTransactionById(loanId, chargeback.getId()));
+        assertThat(details.getTransactionRelations()).as("chargeback transaction relations").singleElement().satisfies(relation -> {
+            assertThat(relation.getRelationType()).as("relation type").isEqualTo("CHARGEBACK");
+            assertThat(relation.getFromLoanTransaction()).as("relation from transaction").isEqualTo(chargeback.getId());
+            assertThat(relation.getToLoanTransaction()).as("relation to transaction").isEqualTo(original.getId());
+            assertThat(relation.getAmount()).as("relation amount").isEqualByComparingTo(amount);
+        });
+    }
+
+    @Then("a Working Capital Loan Chargeback transaction business event is raised with {string} amount")
+    public void workingCapitalLoanChargebackTransactionEventRaised(final String amount) {
+        eventCheckHelper.workingCapitalLoanChargebackTransactionEventCheck(getCreatedLoanId(), new BigDecimal(amount));
+    }
+
+    private ExecuteWorkingCapitalLoanTransactionCommandRequest buildChargebackRequest(final double transactionAmount) {
+        return new ExecuteWorkingCapitalLoanTransactionCommandRequest().transactionAmount(BigDecimal.valueOf(transactionAmount))
+                .locale(WorkingCapitalLoanRequestFactory.DEFAULT_LOCALE);
     }
 
     @Then("Customer makes {string} transaction on {string} with {double} transaction amount on Working Capital loan with the following payment details:")
@@ -5303,24 +5417,21 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         final PostWorkingCapitalLoansRequest createReq = testContext().get(TestContextKey.LOAN_CREATE_REQUEST);
         final String submissionDate = createReq.getSubmittedOnDate();
         switch (target) {
-            case SUBMITTED_AND_PENDING_APPROVAL:
-            break;
-            case APPROVED:
-                approveWCLoanOnDate(loanId, submissionDate, "9000");
-            break;
-            case ACTIVE:
+            case SUBMITTED_AND_PENDING_APPROVAL -> {
+            }
+            case APPROVED -> approveWCLoanOnDate(loanId, submissionDate, "9000");
+            case ACTIVE -> {
                 approveWCLoanOnDate(loanId, submissionDate, "9000");
                 disburseWCLoanOnDate(loanId, submissionDate, "9000");
-            break;
-            case CLOSED_OBLIGATIONS_MET:
+            }
+            case CLOSED_OBLIGATIONS_MET -> {
                 approveWCLoanOnDate(loanId, submissionDate, "9000");
                 disburseWCLoanOnDate(loanId, submissionDate, "9000");
                 final String nextDay = nextDay(submissionDate);
                 businessDateHelper.setBusinessDate(nextDay);
                 makeWorkingCapitalLoanRepayment(nextDay, 9000.0);
-            break;
-            default:
-                throw new IllegalArgumentException("Unsupported target status for bringWorkingCapitalLoanToStatus: " + status);
+            }
+            default -> throw new IllegalArgumentException("Unsupported target status for bringWorkingCapitalLoanToStatus: " + status);
         }
     }
 
@@ -5395,6 +5506,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
             case "writtenOffOutstanding" -> balance.getWrittenOffOutstanding();
             case "feeWaived" -> balance.getFeeWaived();
             case "penaltyWaived" -> balance.getPenaltyWaived();
+            case "principalChargedBack" -> balance.getPrincipalChargedBack();
             default -> throw new IllegalArgumentException("Unknown balance field: " + field);
         };
         assertNotNull(actual, "Balance field " + field + " should not be null");
@@ -5439,10 +5551,11 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
 
     private int countJournalEntriesForLoan(final Long loanId) {
         final JournalEntriesApi.RetrieveAllJournalEntriesQueryParams params = new JournalEntriesApi.RetrieveAllJournalEntriesQueryParams()
-                .loanId(loanId).limit(-1);
+                .loanId(loanId).limit(1);
         final GetJournalEntriesTransactionIdResponse response = ok(() -> fineractClient.journalEntries().retrieveAllJournalEntries(params));
         assertThat(response).as("Journal entries response").isNotNull();
-        return response.getPageItems() == null ? 0 : response.getPageItems().size();
+        // A page has at most 100 journal entries, thus the total of the response gives the count.
+        return response.getTotalFilteredRecords() == null ? 0 : response.getTotalFilteredRecords().intValue();
     }
 
     @Then("Customer makes credit balance refund on {string} with {double} transaction amount on Working Capital loan with valid classification {string}")
@@ -5687,8 +5800,8 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
             final String transactionDate, final String amount, final String adjustTransactionDate) {
         CallFailedRuntimeException exception = adjustAlreadyUndoneNthWorkingCapitalLoanTransactionByTypeFailure(nthItemStr, transactionType,
                 transactionDate, adjustTransactionDate, amount);
-        assertHttpStatus(exception, 400);
-        assertValidationError(exception, "validation.msg.WORKINGCAPITALLOAN.transaction.transaction.already.undone");
+        assertHttpStatus(exception, 403);
+        assertValidationError(exception, "error.msg.wc.loan.transaction.already.undone");
     }
 
     @When("Customer adjust {string}th {string} transaction made on {string} on Working Capital loan with amount {string} and date {string} is failed:")
@@ -5918,8 +6031,8 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
             final String transactionDate, final String amount, final String adjustTransactionDate) {
         CallFailedRuntimeException exception = adjustByDeltaAlreadyUndoneNthWorkingCapitalLoanTransactionByTypeFailure(nthItemStr,
                 transactionType, transactionDate, adjustTransactionDate, amount);
-        assertHttpStatus(exception, 400);
-        assertValidationError(exception, "validation.msg.WORKINGCAPITALLOAN.transaction.transaction.already.undone");
+        assertHttpStatus(exception, 403);
+        assertValidationError(exception, "error.msg.wc.loan.transaction.already.undone");
     }
 
     @When("Customer adjust by delta {string}th {string} transaction made on {string} on Working Capital loan with amount {string} and date {string} is failed:")
@@ -6265,11 +6378,10 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         String transactionId = "WC" + transaction.getId();
         log.debug("Retrieving journal entries for working capital transaction: {}", transactionId);
 
-        JournalEntriesApi.RetrieveAllJournalEntriesQueryParams params = new JournalEntriesApi.RetrieveAllJournalEntriesQueryParams()
-                .transactionId(transactionId).runningBalance(true);
+        final Map<String, Object> filters = Map.of("transactionId", transactionId, "runningBalance", true);
 
         GetJournalEntriesTransactionIdResponse journalEntryDataResponse = ok(
-                () -> fineractClient.journalEntries().retrieveAllJournalEntries(params));
+                () -> PageReader.readAllJournalEntries(fineractClient.journalEntries(), filters));
 
         return journalEntryDataResponse != null && journalEntryDataResponse.getPageItems() != null ? journalEntryDataResponse.getPageItems()
                 : List.of();
@@ -6415,7 +6527,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
     }
 
     private GetWorkingCapitalLoanTransactionsResponse retrieveLoanTransactions(Long loanId) {
-        return fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId);
+        return PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId);
     }
 
     private Long getClassificationCodeValueId(String codeName, String codeValueName) {
@@ -6610,6 +6722,164 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
                 .retrieveAllCodeValuesByCodeName(CodeNames.CHARGE_OFF.getValue());
         return codeValues.stream().filter(v -> chargeOffReasonName.equals(v.getName())).map(GetCodeValuesDataResponse::getId).findFirst()
                 .orElseThrow(() -> new IllegalStateException("Charge-off reason not found: " + chargeOffReasonName));
+    }
+
+    @When("Customer adjusts by delta the Working Capital loan transaction with external-id {string} by {string} inheriting its external-id")
+    public void adjustByDeltaByTransactionExternalIdInheritingIt(final String externalIdSlot, final String delta) {
+        final String externalId = resolveExternalIdSlot(externalIdSlot);
+        final ExecuteWorkingCapitalLoanTransactionCommandResponse response = ok(() -> adjustByTransactionExternalId(getCreatedLoanId(),
+                externalId, "adjust-by-delta", externalIdAdjustRequest(new BigDecimal(delta), null, externalId)));
+        testContext().set(TestContextKey.WORKING_CAPITAL_LOAN_ADJUST_BY_DELTA_TRANSACTION_RESPONSE, response);
+        testContext().set(WC_LAST_EXTERNAL_ID_ADJUST_RESPONSE, response);
+    }
+
+    @When("Customer adjusts the Working Capital loan transaction with external-id {string} to amount {string} on {string} inheriting its external-id")
+    public void adjustByTransactionExternalIdInheritingIt(final String externalIdSlot, final String amount, final String transactionDate) {
+        final String externalId = resolveExternalIdSlot(externalIdSlot);
+        final ExecuteWorkingCapitalLoanTransactionCommandResponse response = ok(() -> adjustByTransactionExternalId(getCreatedLoanId(),
+                externalId, "adjust", externalIdAdjustRequest(new BigDecimal(amount), transactionDate, externalId)));
+        testContext().set(TestContextKey.WORKING_CAPITAL_LOAN_ADJUST_TRANSACTION_RESPONSE, response);
+        testContext().set(WC_LAST_EXTERNAL_ID_ADJUST_RESPONSE, response);
+    }
+
+    @When("Customer adjusts by delta the Working Capital loan transaction with external-id {string} by {string} with new external-id {string}")
+    public void adjustByDeltaByTransactionExternalIdWithNewExternalId(final String externalIdSlot, final String delta,
+            final String requestedExternalIdSlot) {
+        final String externalId = resolveExternalIdSlot(externalIdSlot);
+        final String requestedExternalId = resolveExternalIdSlot(requestedExternalIdSlot);
+        final ExecuteWorkingCapitalLoanTransactionCommandResponse response = ok(() -> adjustByTransactionExternalId(getCreatedLoanId(),
+                externalId, "adjust-by-delta", externalIdAdjustRequest(new BigDecimal(delta), null, requestedExternalId)));
+        testContext().set(TestContextKey.WORKING_CAPITAL_LOAN_ADJUST_BY_DELTA_TRANSACTION_RESPONSE, response);
+        testContext().set(WC_LAST_EXTERNAL_ID_ADJUST_RESPONSE, response);
+    }
+
+    @When("Customer adjusts by delta the Working Capital loan transaction with external-id {string} by {string} with external-id {string} and gets error:")
+    public void adjustByDeltaByTransactionExternalIdFails(final String externalIdSlot, final String delta,
+            final String requestedExternalIdSlot, final DataTable table) {
+        final String externalId = resolveExternalIdSlot(externalIdSlot);
+        final String requestedExternalId = resolveExternalIdSlot(requestedExternalIdSlot);
+        final CallFailedRuntimeException exception = fail(() -> adjustByTransactionExternalId(getCreatedLoanId(), externalId,
+                "adjust-by-delta", externalIdAdjustRequest(new BigDecimal(delta), null, requestedExternalId)));
+        final Map<String, String> expected = table.asMaps().get(0);
+        assertHttpStatus(exception, Integer.parseInt(expected.get("httpCode")));
+        assertValidationError(exception, expected.get("errorMessage").trim());
+    }
+
+    @When("Customer sends these adjust by delta calls at the same time against the Working Capital loan transaction with external-id {string}, each inheriting its external-id:")
+    public void adjustByDeltaConcurrentlyByTransactionExternalId(final String externalIdSlot, final DataTable deltas) {
+        final Long loanId = getCreatedLoanId();
+        final String externalId = resolveExternalIdSlot(externalIdSlot);
+        final List<Supplier<Object>> calls = deltas.asMaps().stream()
+                .<Supplier<Object>>map(row -> () -> adjustByTransactionExternalId(loanId, externalId, "adjust-by-delta",
+                        externalIdAdjustRequest(new BigDecimal(row.get("delta")), null, externalId)))
+                .toList();
+
+        final List<Object> outcomes = runAtTheSameTime(calls);
+
+        assertThat(outcomes).as("every concurrent adjustment against the external id succeeds")
+                .allMatch(ExecuteWorkingCapitalLoanTransactionCommandResponse.class::isInstance);
+        assertThat(outcomes.stream().map(ExecuteWorkingCapitalLoanTransactionCommandResponse.class::cast)
+                .map(ExecuteWorkingCapitalLoanTransactionCommandResponse::getSubResourceId).distinct().count())
+                .as("each concurrent adjustment reversed a different transaction").isEqualTo(outcomes.size());
+    }
+
+    @When("Customer sends these adjust by delta calls at the same time against the numeric id of the Working Capital loan transaction with external-id {string}, only one succeeds:")
+    public void adjustByDeltaConcurrentlyByNumericId(final String externalIdSlot, final DataTable deltas) {
+        final Long loanId = getCreatedLoanId();
+        final Long transactionId = findTransactionByExternalId(loanId, resolveExternalIdSlot(externalIdSlot)).getId();
+        final List<Supplier<Object>> calls = deltas.asMaps().stream()
+                .<Supplier<Object>>map(row -> () -> fineractClient.workingCapitalLoanTransactions()
+                        .executeWorkingCapitalLoanTransactionCommandByLoanIdTransactionId(loanId, transactionId, "adjust-by-delta",
+                                externalIdAdjustRequest(new BigDecimal(row.get("delta")), null, null)))
+                .toList();
+
+        final List<Object> outcomes = runAtTheSameTime(calls);
+
+        assertThat(outcomes.stream().filter(ExecuteWorkingCapitalLoanTransactionCommandResponse.class::isInstance).count())
+                .as("a numeric id is not followed to the replacement, so only one adjustment wins").isEqualTo(1);
+        outcomes.stream().filter(CallFailedRuntimeException.class::isInstance).map(CallFailedRuntimeException.class::cast)
+                .forEach(exception -> {
+                    assertHttpStatus(exception, 403);
+                    assertValidationError(exception, "error.msg.wc.loan.transaction.already.undone");
+                });
+    }
+
+    @Then("the Working Capital loan transaction with external-id {string} is the replacement created by the last adjustment")
+    public void verifyExternalIdPointsToTheLastReplacement(final String externalIdSlot) {
+        final Long loanId = getCreatedLoanId();
+        final String externalId = resolveExternalIdSlot(externalIdSlot);
+        final ExecuteWorkingCapitalLoanTransactionCommandResponse response = testContext().get(WC_LAST_EXTERNAL_ID_ADJUST_RESPONSE);
+        assertNotNull(response, "No adjustment by external id was made");
+
+        final GetWorkingCapitalLoanTransactionIdResponse live = ok(() -> fineractClient.workingCapitalLoanTransactions()
+                .retrieveWorkingCapitalLoanTransactionByExternalTransactionId(loanId, externalId));
+        assertThat(live.getId()).as("external id %s points to the replacement", externalId).isEqualTo(response.getResourceId());
+        assertThat(live.getReversed()).as("replacement reversed flag").isFalse();
+
+        final GetWorkingCapitalLoanTransactionIdResponse reversed = ok(() -> fineractClient.workingCapitalLoanTransactions()
+                .retrieveWorkingCapitalLoanTransactionById(loanId, response.getSubResourceId()));
+        assertThat(reversed.getReversed()).as("adjusted transaction reversed flag").isTrue();
+        assertThat(reversed.getExternalId()).as("adjusted transaction gave its external id up").isNull();
+    }
+
+    @Then("a Working Capital Loan Adjust Transaction business event shows the external-id {string} moved to the replacement")
+    public void verifyAdjustEventShowsTheExternalIdMove(final String externalIdSlot) {
+        final ExecuteWorkingCapitalLoanTransactionCommandResponse response = testContext().get(WC_LAST_EXTERNAL_ID_ADJUST_RESPONSE);
+        eventCheckHelper.workingCapitalLoanAdjustTransactionExternalIdMoveEventCheck(getCreatedLoanId(), response.getSubResourceId(),
+                response.getResourceId(), resolveExternalIdSlot(externalIdSlot));
+    }
+
+    private ExecuteWorkingCapitalLoanTransactionCommandResponse adjustByTransactionExternalId(final Long loanId,
+            final String transactionExternalId, final String command, final ExecuteWorkingCapitalLoanTransactionCommandRequest request) {
+        return fineractClient.workingCapitalLoanTransactions()
+                .executeWorkingCapitalLoanTransactionCommandByLoanIdTransactionExternalId(loanId, transactionExternalId, command, request);
+    }
+
+    private ExecuteWorkingCapitalLoanTransactionCommandRequest externalIdAdjustRequest(final BigDecimal amount,
+            final String transactionDate, final String externalId) {
+        final ExecuteWorkingCapitalLoanTransactionCommandRequest request = new ExecuteWorkingCapitalLoanTransactionCommandRequest() //
+                .locale(WorkingCapitalLoanRequestFactory.DEFAULT_LOCALE) //
+                .dateFormat(DATE_FORMAT) //
+                .transactionAmount(amount);
+        if (transactionDate != null) {
+            request.transactionDate(transactionDate);
+        }
+        if (externalId != null) {
+            request.externalId(externalId);
+        }
+        return request;
+    }
+
+    /**
+     * Fires the calls at the same moment and returns each one's response, or the {@link CallFailedRuntimeException} it
+     * failed with.
+     */
+    private static List<Object> runAtTheSameTime(final List<Supplier<Object>> calls) {
+        final ExecutorService executor = Executors.newFixedThreadPool(calls.size());
+        try {
+            final CountDownLatch start = new CountDownLatch(1);
+            final List<Future<Object>> futures = calls.stream().map(call -> executor.submit(() -> {
+                start.await();
+                try {
+                    return ok(call);
+                } catch (final CallFailedRuntimeException e) {
+                    return (Object) e;
+                }
+            })).toList();
+            start.countDown();
+            final List<Object> outcomes = new ArrayList<>();
+            for (final Future<Object> future : futures) {
+                outcomes.add(future.get(2, TimeUnit.MINUTES));
+            }
+            return outcomes;
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (final ExecutionException | TimeoutException e) {
+            throw new IllegalStateException(e);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private FineractFeignClient userClient() {

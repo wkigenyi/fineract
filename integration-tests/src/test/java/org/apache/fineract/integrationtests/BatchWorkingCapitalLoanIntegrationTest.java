@@ -37,6 +37,7 @@ import org.apache.fineract.client.models.BatchRequest;
 import org.apache.fineract.client.models.BatchResponse;
 import org.apache.fineract.client.models.DelinquencyRangeRequest;
 import org.apache.fineract.client.models.GetWorkingCapitalLoansLoanIdResponse;
+import org.apache.fineract.client.models.MarkWorkingCapitalLoanAsFraudRequest;
 import org.apache.fineract.client.models.PostDelinquencyBucketResponse;
 import org.apache.fineract.client.models.PostDelinquencyRangeResponse;
 import org.apache.fineract.client.models.PostWorkingCapitalLoansBreachActionRequest;
@@ -45,11 +46,12 @@ import org.apache.fineract.client.models.WorkingCapitalLoanBreachActionData;
 import org.apache.fineract.client.models.WorkingCapitalLoanDelinquencyActionData;
 import org.apache.fineract.client.models.WorkingCapitalLoanNearBreachActionData;
 import org.apache.fineract.client.models.WorkingCapitalNearBreachRequest;
-import org.apache.fineract.integrationtests.common.ClientHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.batch.BatchServiceHelper;
-import org.apache.fineract.integrationtests.common.products.DelinquencyRangesHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyActionHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyRangeScheduleHelper;
@@ -72,6 +74,7 @@ import org.junit.jupiter.api.Test;
  */
 public class BatchWorkingCapitalLoanIntegrationTest {
 
+    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private final BatchServiceHelper batchServiceHelper = new BatchServiceHelper();
     private final WorkingCapitalLoanHelper loanHelper = new WorkingCapitalLoanHelper();
     private final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
@@ -86,6 +89,8 @@ public class BatchWorkingCapitalLoanIntegrationTest {
     private final List<Long> createdNearBreachIds = new ArrayList<>();
     private final List<Long> createdDelinquencyBucketIds = new ArrayList<>();
     private final List<Long> createdDelinquencyRangeIds = new ArrayList<>();
+
+    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
 
     @AfterEach
     void cleanupEntities() {
@@ -401,6 +406,84 @@ public class BatchWorkingCapitalLoanIntegrationTest {
         assertEquals(1, responses.size());
         assertEquals(HttpStatus.SC_OK, responses.get(0).getStatusCode(),
                 "Expected HTTP 200 for modify working capital loan by external id via batch");
+
+        createdLoanIds.add(loanId);
+        createdProductIds.add(productId);
+    }
+
+    /**
+     * Tests that a working capital loan can be marked as fraud via the Batch API by loan ID.
+     */
+    @Test
+    public void testMarkWorkingCapitalLoanAsFraudViaBatchApiByLoanId() {
+        final Long productId = createProduct();
+        final Long clientId = createClient();
+        final LocalDate today = Utils.getLocalDateOfTenant();
+
+        final Long loanId = submitAndTrack(new WorkingCapitalLoanApplicationTestBuilder() //
+                .withClientId(clientId) //
+                .withProductId(productId) //
+                .withPrincipal(BigDecimal.valueOf(5000)) //
+                .withPeriodPaymentRate(WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT) //
+                .withTotalPaymentVolume(BigDecimal.valueOf(5500)) //
+                .withSubmittedOnDate(today) //
+                .buildSubmitRequest());
+
+        // A loan can only be marked as fraud while active.
+        loanHelper.approveById(loanId, WorkingCapitalLoanApplicationTestBuilder.buildApproveRequest(today, BigDecimal.valueOf(5000), null));
+        loanHelper.disburseById(loanId, WorkingCapitalLoanDisbursementTestBuilder.buildDisburseRequest(today, BigDecimal.valueOf(5000)));
+
+        final String markAsFraudBody = new Gson().toJson(new MarkWorkingCapitalLoanAsFraudRequest().fraud(true));
+
+        final BatchRequest markAsFraudRequest = buildBatchRequest(1L, null, "v1/working-capital-loans/" + loanId + "/mark-as-fraud", "PUT",
+                markAsFraudBody);
+
+        final List<BatchResponse> responses = batchServiceHelper.handleBatch(markAsFraudRequest, false);
+
+        assertEquals(1, responses.size());
+        assertEquals(HttpStatus.SC_OK, responses.get(0).getStatusCode(),
+                "Expected HTTP 200 for mark working capital loan as fraud via batch");
+        assertEquals(Boolean.TRUE, loanHelper.retrieveById(loanId).getFraud());
+
+        createdLoanIds.add(loanId);
+        createdProductIds.add(productId);
+    }
+
+    /**
+     * Tests that a working capital loan can be marked as fraud via the Batch API by external ID.
+     */
+    @Test
+    public void testMarkWorkingCapitalLoanAsFraudViaBatchApiByExternalId() {
+        final Long productId = createProduct();
+        final Long clientId = createClient();
+        final String externalId = "wcl-batch-" + UUID.randomUUID().toString().substring(0, 8);
+        final LocalDate today = Utils.getLocalDateOfTenant();
+
+        final Long loanId = submitAndTrack(new WorkingCapitalLoanApplicationTestBuilder() //
+                .withClientId(clientId) //
+                .withProductId(productId) //
+                .withExternalId(externalId) //
+                .withPrincipal(BigDecimal.valueOf(5000)) //
+                .withPeriodPaymentRate(WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT) //
+                .withTotalPaymentVolume(BigDecimal.valueOf(5500)) //
+                .withSubmittedOnDate(today) //
+                .buildSubmitRequest());
+
+        // A loan can only be marked as fraud while active.
+        loanHelper.approveById(loanId, WorkingCapitalLoanApplicationTestBuilder.buildApproveRequest(today, BigDecimal.valueOf(5000), null));
+        loanHelper.disburseById(loanId, WorkingCapitalLoanDisbursementTestBuilder.buildDisburseRequest(today, BigDecimal.valueOf(5000)));
+
+        final String markAsFraudBody = new Gson().toJson(new MarkWorkingCapitalLoanAsFraudRequest().fraud(true));
+
+        final BatchRequest markAsFraudRequest = buildBatchRequest(1L, null,
+                "v1/working-capital-loans/external-id/" + externalId + "/mark-as-fraud", "PUT", markAsFraudBody);
+
+        final List<BatchResponse> responses = batchServiceHelper.handleBatch(markAsFraudRequest, false);
+
+        assertEquals(1, responses.size());
+        assertEquals(HttpStatus.SC_OK, responses.get(0).getStatusCode(),
+                "Expected HTTP 200 for mark working capital loan as fraud by external id via batch");
+        assertEquals(Boolean.TRUE, loanHelper.retrieveById(loanId).getFraud());
 
         createdLoanIds.add(loanId);
         createdProductIds.add(productId);
@@ -882,7 +965,7 @@ public class BatchWorkingCapitalLoanIntegrationTest {
 
     private Long createProduct() {
         final String uniqueName = "WCL Batch Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         final Long productId = productHelper
                 .createWorkingCapitalLoanProduct(
                         new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
@@ -893,7 +976,7 @@ public class BatchWorkingCapitalLoanIntegrationTest {
     }
 
     private Long createProductWithDelinquencyBucket() {
-        final PostDelinquencyRangeResponse range = DelinquencyRangesHelper.createRange(new DelinquencyRangeRequest()
+        final PostDelinquencyRangeResponse range = delinquencyHelper.createRange(new DelinquencyRangeRequest()
                 .classification(Utils.randomStringGenerator("DLQ_R_", 10)).minimumAgeDays(1).maximumAgeDays(30).locale("en"));
         assertNotNull(range);
         createdDelinquencyRangeIds.add(range.getResourceId());
@@ -929,7 +1012,7 @@ public class BatchWorkingCapitalLoanIntegrationTest {
     }
 
     private Long createClient() {
-        return ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+        return clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
     }
 
     private Long extractResourceId(final String responseBody) {

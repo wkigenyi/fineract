@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.integrationtests;
 
-import static java.lang.Boolean.TRUE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -26,6 +25,7 @@ import java.math.BigDecimal;
 import org.apache.fineract.client.models.GetLoanProductsProductIdResponse;
 import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
+import org.apache.fineract.integrationtests.client.feign.modules.LoanRequestBuilders;
 import org.apache.fineract.integrationtests.common.accounting.JournalEntry;
 import org.junit.jupiter.api.Test;
 
@@ -1021,11 +1021,11 @@ public class UndoLoanDisbursalWithDownPaymentIntegrationTest extends FeignLoanTe
             disburseLoan(loanId, BigDecimal.valueOf(1000.00), "01 January 2023");
 
             // Manual down-payment
-            addRepaymentForLoan(loanId, 250.0, "01 January 2023");
+            makeLoanDownPayment(loanId, LoanRequestBuilders.repayLoan(250.0, "01 January 2023"));
 
             // verify transactions
             verifyTransactions(loanId, //
-                    transaction(250.0, "Repayment", "01 January 2023"), //
+                    transaction(250.0, "Down Payment", "01 January 2023"), //
                     transaction(1000.0, "Disbursement", "01 January 2023") //
             );
 
@@ -1050,13 +1050,13 @@ public class UndoLoanDisbursalWithDownPaymentIntegrationTest extends FeignLoanTe
             disburseLoan(loanId, BigDecimal.valueOf(400.0), "15 January 2023");
 
             // Manual down-payment
-            addRepaymentForLoan(loanId, 100.0, "15 January 2023");
+            makeLoanDownPayment(loanId, LoanRequestBuilders.repayLoan(100.0, "15 January 2023"));
 
             // verify transactions
             verifyTransactions(loanId, //
-                    transaction(250.0, "Repayment", "01 January 2023"), //
+                    transaction(250.0, "Down Payment", "01 January 2023"), //
                     transaction(1000.0, "Disbursement", "01 January 2023"), //
-                    transaction(100.0, "Repayment", "15 January 2023"), //
+                    transaction(100.0, "Down Payment", "15 January 2023"), //
                     transaction(400.0, "Disbursement", "15 January 2023") //
             );
 
@@ -1086,7 +1086,7 @@ public class UndoLoanDisbursalWithDownPaymentIntegrationTest extends FeignLoanTe
 
             // verify transactions
             verifyTransactions(loanId, //
-                    transaction(250.0, "Repayment", "01 January 2023"), //
+                    transaction(250.0, "Down Payment", "01 January 2023"), //
                     transaction(1000.0, "Disbursement", "01 January 2023") //
             );
 
@@ -1201,8 +1201,40 @@ public class UndoLoanDisbursalWithDownPaymentIntegrationTest extends FeignLoanTe
             // make an additional repayment after the 2nd disbursal
             addRepaymentForLoan(loanId, 50.0, "20 January 2023");
 
-            // undo last disbursal shall fail
-            verifyUndoLastDisbursalShallFail(loanId, "error.msg.cannot.undo.last.disbursal.after.repayments or waivers");
+            // undoLastDisbursal
+            undoLastDisbursement(loanId);
+
+            // verify transactions
+            verifyTransactions(loanId, //
+                    transaction(250.0, "Down Payment", "01 January 2023"), //
+                    transaction(1000.0, "Disbursement", "01 January 2023"), //
+                    transaction(50.0, "Repayment", "20 January 2023") //
+            );
+
+            // verify journal entries
+            verifyJournalEntries(loanId, //
+                    journalEntry(250.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(250.0, getAccounts().getFundSource(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(1000.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(1000.0, getAccounts().getFundSource(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(100.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(100.0, getAccounts().getFundSource(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(400.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(400.0, getAccounts().getFundSource(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(50.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(50.0, getAccounts().getFundSource(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(100.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(100.0, getAccounts().getFundSource(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(400.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(400.0, getAccounts().getFundSource(), JournalEntry.TransactionType.DEBIT.name()) //
+            );
+
+            // Verify Repayment Schedule
+            verifyRepaymentSchedule(loanId, //
+                    installment(1000.0, null, "01 January 2023"), //
+                    installment(250.0, true, "01 January 2023"), //
+                    installment(750.0, false, "31 January 2023") //
+            );
         });
     }
 
@@ -1294,8 +1326,39 @@ public class UndoLoanDisbursalWithDownPaymentIntegrationTest extends FeignLoanTe
             // make an additional repayment after the 2nd disbursal
             addRepaymentForLoan(loanId, 50.0, "20 January 2023");
 
-            // undo last disbursal shall fail
-            verifyUndoLastDisbursalShallFail(loanId, "error.msg.cannot.undo.last.disbursal.after.repayments or waivers");
+            // undoLastDisbursal
+            undoLastDisbursement(loanId);
+
+            // verify transactions
+            verifyTransactions(loanId, //
+                    transaction(250.0, "Repayment", "01 January 2023"), //
+                    transaction(1000.0, "Disbursement", "01 January 2023"), //
+                    transaction(100.0, "Repayment", "15 January 2023"), //
+                    transaction(50.0, "Repayment", "20 January 2023") //
+            );
+
+            // verify journal entries
+            verifyJournalEntries(loanId, //
+                    journalEntry(250.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(250.0, getAccounts().getFundSource(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(1000.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(1000.0, getAccounts().getFundSource(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(100.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(100.0, getAccounts().getFundSource(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(400.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(400.0, getAccounts().getFundSource(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(50.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(50.0, getAccounts().getFundSource(), JournalEntry.TransactionType.DEBIT.name()), //
+                    journalEntry(400.0, getAccounts().getLoansReceivableAccount(), JournalEntry.TransactionType.CREDIT.name()), //
+                    journalEntry(400.0, getAccounts().getFundSource(), JournalEntry.TransactionType.DEBIT.name()) //
+            );
+
+            // Verify Repayment Schedule
+            verifyRepaymentSchedule(loanId, //
+                    installment(1000.0, null, "01 January 2023"), //
+                    installment(250.0, true, "01 January 2023"), //
+                    installment(750.0, false, "31 January 2023") //
+            );
         });
     }
 
@@ -1827,7 +1890,7 @@ public class UndoLoanDisbursalWithDownPaymentIntegrationTest extends FeignLoanTe
         Long loanProductId = createLoanProduct(product);
         GetLoanProductsProductIdResponse getLoanProductsProductIdResponse = retrieveLoanProduct(loanProductId);
 
-        assertEquals(TRUE, getLoanProductsProductIdResponse.getEnableDownPayment());
+        assertEquals(Boolean.valueOf(true), getLoanProductsProductIdResponse.getEnableDownPayment());
         assertNotNull(getLoanProductsProductIdResponse.getDisbursedAmountPercentageForDownPayment());
         assertEquals(0, getLoanProductsProductIdResponse.getDisbursedAmountPercentageForDownPayment().compareTo(DOWN_PAYMENT_PERCENTAGE));
         assertEquals(autoDownPaymentEnabled, getLoanProductsProductIdResponse.getEnableAutoRepaymentForDownPayment());

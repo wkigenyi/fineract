@@ -46,10 +46,11 @@ import org.apache.fineract.client.models.WorkingCapitalLoanDelinquencyRangeSched
 import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignBusinessDateHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignWorkingCapitalLoanHelper;
 import org.apache.fineract.integrationtests.client.feign.modules.WorkingCapitalLoanRequestBuilders;
+import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
-import org.apache.fineract.integrationtests.common.products.DelinquencyRangesHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyRangeScheduleHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloanbreach.WorkingCapitalBreachHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloanproduct.WorkingCapitalLoanProductHelper;
@@ -124,6 +125,8 @@ public class FeignWorkingCapitalLoanStatusHelpersTest extends FeignIntegrationTe
 
     private Long sharedProductId;
     private Long discountOverridableProductId;
+
+    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
 
     @BeforeAll
     void setupHelpers() {
@@ -614,13 +617,13 @@ public class FeignWorkingCapitalLoanStatusHelpersTest extends FeignIntegrationTe
         final Long breachId = breachHelper.create(breachHelper.createBreachRequest(Utils.randomStringGenerator("WC_BREACH_", 8),
                 BREACH_FREQUENCY, BREACH_FREQUENCY_TYPE, BREACH_AMOUNT_CALCULATION_TYPE, BREACH_MIN_PAYMENT_AMOUNT));
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder()
-                .withName("WCL Parity " + Utils.uniqueRandomStringGenerator("", 8)).withShortName(Utils.uniqueRandomStringGenerator("", 4))
+                .withName("WCL Parity " + Utils.uniqueRandomStringGenerator("", 8)).withShortName(Utils.uniqueRandomStringGenerator("", 8))
                 .withDelinquencyBucketId(bucketId).withDelinquencyGraceDays(DELINQUENCY_GRACE_DAYS).withBreachId(breachId)
                 .withBreachGraceDays(BREACH_GRACE_DAYS).build()).getResourceId();
     }
 
     private Long createDelinquencyBucket() {
-        final PostDelinquencyRangeResponse range = DelinquencyRangesHelper.createRange(new DelinquencyRangeRequest()
+        final PostDelinquencyRangeResponse range = delinquencyHelper.createRange(new DelinquencyRangeRequest()
                 .classification(Utils.randomStringGenerator("DLQ_R_", 10)).minimumAgeDays(1).maximumAgeDays(30).locale("en"));
         assertNotNull(range, "delinquency range creation must succeed");
         final PostDelinquencyBucketResponse bucket = WorkingCapitalLoanDelinquencyRangeScheduleHelper
@@ -647,7 +650,7 @@ public class FeignWorkingCapitalLoanStatusHelpersTest extends FeignIntegrationTe
         if (discountOverridableProductId == null) {
             discountOverridableProductId = productHelper.createWorkingCapitalLoanProduct(
                     new WorkingCapitalLoanProductTestBuilder().withName("WCL Parity Disc " + Utils.uniqueRandomStringGenerator("", 8))
-                            .withShortName(Utils.uniqueRandomStringGenerator("", 4))
+                            .withShortName(Utils.uniqueRandomStringGenerator("", 8))
                             .withAllowAttributeOverrides(Map.of("discountDefault", Boolean.TRUE)).build())
                     .getResourceId();
         }

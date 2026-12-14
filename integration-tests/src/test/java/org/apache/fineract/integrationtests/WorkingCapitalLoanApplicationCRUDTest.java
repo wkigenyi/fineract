@@ -29,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -48,10 +47,12 @@ import org.apache.fineract.client.models.GetWorkingCapitalLoansPagedResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoansTemplateResponse;
 import org.apache.fineract.client.models.WorkingCapitalBreachRequest;
 import org.apache.fineract.client.models.WorkingCapitalNearBreachRequest;
-import org.apache.fineract.integrationtests.common.ClientHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignFundHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
+import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
-import org.apache.fineract.integrationtests.common.funds.FundsResourceHandler;
-import org.apache.fineract.integrationtests.common.products.DelinquencyBucketsHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDisbursementTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanHelper;
@@ -64,9 +65,13 @@ import org.junit.jupiter.api.Test;
 
 public class WorkingCapitalLoanApplicationCRUDTest {
 
+    private static final FeignFundHelper FUND_HELPER = new FeignFundHelper(FineractFeignClientHelper.getFineractFeignClient());
+    private static final FeignDelinquencyHelper DELINQUENCY_HELPER = new FeignDelinquencyHelper(
+            FineractFeignClientHelper.getFineractFeignClient());
     private static Long delinquencyBucketId;
     private static Long fundId;
 
+    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private final WorkingCapitalLoanHelper applicationHelper = new WorkingCapitalLoanHelper();
     private final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
     private final WorkingCapitalBreachHelper breachHelper = new WorkingCapitalBreachHelper();
@@ -74,8 +79,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
     @BeforeAll
     static void initDelinquency() {
-        delinquencyBucketId = DelinquencyBucketsHelper.createDefaultWorkingCapitalBucket();
-        fundId = FundsResourceHandler.createFund().getResourceId();
+        delinquencyBucketId = DELINQUENCY_HELPER.createDefaultWorkingCapitalBucket();
+        fundId = FUND_HELPER.createFund().getResourceId();
     }
 
     @Test
@@ -112,7 +117,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal principal = BigDecimal.valueOf(5000);
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(5500);
-        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(7);
+        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(7);
 
         // Submit with only mandatory fields — no repaymentEvery, repaymentFrequencyType,
         // discount, delinquencyBucketId
@@ -158,7 +163,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
                 .nearBreachFrequencyType(breachFrequencyType)//
                 .nearBreachThreshold(BigDecimal.valueOf(30.0)))//
                 .getResourceId(); //
-        final Long productId = createProductWithBreachAndNearBreach(breachId, nearBreachId, Boolean.FALSE);
+        final Long productId = createProductWithBreachAndNearBreach(breachId, nearBreachId, false);
         final Long clientId = createClient();
 
         final var json = new WorkingCapitalLoanApplicationTestBuilder() //
@@ -199,7 +204,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final String breachAmountCalculationType = "PERCENTAGE";
         final BigDecimal breachAmount = BigDecimal.valueOf(10);
         final Long breachId = createBreach(breachName, breachFrequency, breachFrequencyType, breachAmountCalculationType, breachAmount);
-        final Long productId = createProductWithBreachAndNearBreach(breachId, null, Boolean.TRUE);
+        final Long productId = createProductWithBreachAndNearBreach(breachId, null, true);
         final Long clientId = createClient();
         final String nearBreachName = Utils.randomStringGenerator("NearBreach", 20);
         final Long nearBreachId = nearBreachHelper.create(new WorkingCapitalNearBreachRequest() //
@@ -254,8 +259,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(100000);
         final BigDecimal discount = BigDecimal.valueOf(25);
-        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
-        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(7);
+        final LocalDate submittedOnDate = Utils.getLocalDateOfTenant();
+        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(7);
         final Integer repaymentEvery = 30;
         final String repaymentFrequencyType = "DAYS";
         final Integer delinquencyGraceDays = 1;
@@ -309,7 +314,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
         assertNotNull(loanId);
 
-        GetClientsClientIdAccountsResponse clientAccounts = ClientHelper.getClientAccounts(clientId);
+        GetClientsClientIdAccountsResponse clientAccounts = clientHelper.getClientAccounts(clientId);
         assertNotNull(clientAccounts);
         assertFalse(clientAccounts.getWorkingCapitalLoanAccounts().isEmpty(), "Client should have at least one working capital loan");
         boolean found = false;
@@ -362,7 +367,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         assertNotNull(loanId3);
 
         try {
-            GetClientsClientIdAccountsResponse clientAccounts = ClientHelper.getClientAccounts(clientId);
+            GetClientsClientIdAccountsResponse clientAccounts = clientHelper.getClientAccounts(clientId);
             assertNotNull(clientAccounts);
             assertTrue(clientAccounts.getWorkingCapitalLoanAccounts().size() >= 3, "Client should have at least 3 working capital loans");
             final List<GetClientsWorkingCapitalLoanAccounts> ourLoans = new ArrayList<>();
@@ -396,8 +401,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(100000);
         final BigDecimal discount = BigDecimal.ZERO;
-        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
-        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(10);
+        final LocalDate submittedOnDate = Utils.getLocalDateOfTenant();
+        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(10);
         final Integer repaymentEvery = 30;
         final String repaymentFrequencyType = "DAYS";
         final Integer delinquencyGraceDays = 1;
@@ -468,7 +473,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
     @Test
     public void testRetrieveTemplateWithProductId() {
         final String productName = "WCL Template Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String shortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String shortName = Utils.uniqueRandomStringGenerator("", 8);
         final Long productId = productHelper.createWorkingCapitalLoanProduct(
                 new WorkingCapitalLoanProductTestBuilder().withName(productName).withShortName(shortName).build()).getResourceId();
         assertNotNull(productId);
@@ -516,7 +521,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
     @Test
     public void testRetrieveTemplateProductOptionsContainAllowAttributeOverrides() {
         final String productName = "WCL Template Product Overrides " + UUID.randomUUID().toString().substring(0, 8);
-        final String shortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String shortName = Utils.uniqueRandomStringGenerator("", 8);
 
         final Map<String, Boolean> allowOverrides = Map.of(//
                 "periodPaymentFrequency", Boolean.TRUE, //
@@ -541,8 +546,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
             assertNotNull(matchedProduct);
             final GetConfigurableAttributes allowAttributeOverrides = matchedProduct.getAllowAttributeOverrides();
             assertNotNull(allowAttributeOverrides);
-            assertEquals(Boolean.TRUE, allowAttributeOverrides.getPeriodPaymentFrequency());
-            assertNotEquals(Boolean.TRUE, allowAttributeOverrides.getDiscountDefault());
+            assertEquals(Boolean.valueOf(true), allowAttributeOverrides.getPeriodPaymentFrequency());
+            assertNotEquals(Boolean.valueOf(true), allowAttributeOverrides.getDiscountDefault());
         } finally {
             productHelper.deleteWorkingCapitalLoanProductById(productId);
         }
@@ -589,8 +594,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(100000);
         final BigDecimal discount = BigDecimal.valueOf(100);
-        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
-        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(14);
+        final LocalDate submittedOnDate = Utils.getLocalDateOfTenant();
+        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(14);
         final String submittedOnNote = "Modified all fields note";
         final Integer repaymentEvery = 30;
         final String repaymentFrequencyType = "DAYS";
@@ -660,8 +665,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(8250);
         final BigDecimal discount = BigDecimal.valueOf(50);
-        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
-        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(7);
+        final LocalDate submittedOnDate = Utils.getLocalDateOfTenant();
+        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(7);
         final String submittedOnNote = "Full fields test note";
         final Integer repaymentEvery = 30;
         final String repaymentFrequencyType = "DAYS";
@@ -716,8 +721,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(100000);
         final BigDecimal discount = BigDecimal.ZERO;
-        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
-        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(7);
+        final LocalDate submittedOnDate = Utils.getLocalDateOfTenant();
+        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(7);
         final Integer repaymentEvery = 30;
         final String repaymentFrequencyType = "DAYS";
         final Integer delinquencyGraceDays = 1;
@@ -940,7 +945,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
     private Long createProduct() {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         return productHelper
                 .createWorkingCapitalLoanProduct(
                         new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
@@ -949,7 +954,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
     private Long createProductWithAllOverridables() {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder() //
                 .withName(uniqueName) //
                 .withShortName(uniqueShortName) //
@@ -976,7 +981,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
     private Long createProductWithKnownDefaults(final Integer repaymentEvery, final String repaymentFrequencyType,
             final BigDecimal discount) {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder() //
                 .withName(uniqueName) //
                 .withShortName(uniqueShortName) //
@@ -1001,7 +1006,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
     private Long createProductWithBreachAndNearBreach(final Long breachId, final Long nearBreachId, final boolean allowOverrideBreach) {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder() //
                 .withName(uniqueName) //
                 .withShortName(uniqueShortName) //
@@ -1029,6 +1034,6 @@ public class WorkingCapitalLoanApplicationCRUDTest {
     }
 
     private Long createClient() {
-        return ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+        return clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
     }
 }

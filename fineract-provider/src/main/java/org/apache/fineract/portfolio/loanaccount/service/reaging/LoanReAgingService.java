@@ -102,7 +102,7 @@ public class LoanReAgingService {
     private final LoanCapitalizedIncomeBalanceRepository loanCapitalizedIncomeBalanceRepository;
 
     public CommandProcessingResult reAge(final Long loanId, final JsonCommand command) {
-        final Loan loan = loanAssembler.assembleFrom(loanId);
+        final Loan loan = loanAssembler.assembleFromInUserScope(loanId);
         reAgingValidator.validateReAge(loan, command);
         BigDecimal userProvidedTxnAmount = command.bigDecimalValueOfParameterNamed(LoanReAgingApiConstants.transactionAmountParamName);
 
@@ -167,7 +167,7 @@ public class LoanReAgingService {
     }
 
     public CommandProcessingResult undoReAge(Long loanId, JsonCommand command) {
-        Loan loan = loanAssembler.assembleFrom(loanId);
+        Loan loan = loanAssembler.assembleFromInUserScope(loanId);
         reAgingValidator.validateUndoReAge(loan);
 
         Map<String, Object> changes = new LinkedHashMap<>();
@@ -178,11 +178,13 @@ public class LoanReAgingService {
         if (reAgeTransaction == null) {
             throw new LoanTransactionNotFoundException("Re-Age transaction for loan was not found");
         }
+        // reversed first, so that the regenerated schedule no longer counts it: the installment fee waivers made on its
+        // installments are then waived again on the regular installments
+        reverseReAgeTransaction(reAgeTransaction, command);
         if (loan.isProgressiveSchedule()) {
             final ScheduleGeneratorDTO scheduleGeneratorDTO = loanUtilService.buildScheduleGeneratorDTO(loan, null);
             loanScheduleService.regenerateRepaymentSchedule(loan, scheduleGeneratorDTO);
         }
-        reverseReAgeTransaction(reAgeTransaction, command);
         loanTransactionRepository.saveAndFlush(reAgeTransaction);
         reprocessLoanTransactionsService.reprocessTransactions(loan);
         loan.updateLoanScheduleDependentDerivedFields();

@@ -34,6 +34,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.config.TaskExecutorConstant;
 import org.apache.fineract.infrastructure.core.domain.FineractContext;
+import org.apache.fineract.infrastructure.core.exception.MultiException;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.jobs.exception.JobExecutionException;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountData;
@@ -64,6 +65,7 @@ public class PostInterestForSavingTasklet implements Tasklet {
     @Override
     public RepeatStatus execute(StepContribution contribution, ChunkContext chunkContext) throws Exception {
         final Queue<List<SavingsAccountData>> queue = new ArrayDeque<>();
+        final List<Throwable> errors = new ArrayList<>();
         final int threadPoolSize = Integer.parseInt((String) chunkContext.getStepContext().getJobParameters().get("thread-pool-size"));
         taskExecutor.setCorePoolSize(threadPoolSize);
         taskExecutor.setMaxPoolSize(threadPoolSize);
@@ -90,15 +92,19 @@ public class PostInterestForSavingTasklet implements Tasklet {
                     log.debug("Starting Interest posting - total records - {}", totalFilteredRecords);
                     List<SavingsAccountData> queueElement = queue.element();
                     maxSavingsIdInList = queueElement.get(queueElement.size() - 1).getId();
-                    postInterest(queue.remove(), threadPoolSize, backdatedTxnsAllowedTill, pageSize, maxSavingsIdInList, queue);
+                    postInterest(queue.remove(), threadPoolSize, backdatedTxnsAllowedTill, pageSize, maxSavingsIdInList, queue, errors);
                 } while (!CollectionUtils.isEmpty(queue));
             }
+        }
+        if (!errors.isEmpty()) {
+            throw new JobExecutionException(errors);
         }
         return RepeatStatus.FINISHED;
     }
 
     private void postInterest(List<SavingsAccountData> savingsAccounts, int threadPoolSize, final boolean backdatedTxnsAllowedTill,
-            final int pageSize, Long maxSavingsIdInList, Queue<List<SavingsAccountData>> queue) throws JobExecutionException {
+            final int pageSize, Long maxSavingsIdInList, Queue<List<SavingsAccountData>> queue, List<Throwable> errors)
+            throws JobExecutionException {
         List<Callable<Void>> posters = new ArrayList<>();
         int fromIndex = 0;
         int size = savingsAccounts.size();
@@ -168,7 +174,7 @@ public class PostInterestForSavingTasklet implements Tasklet {
         List<Future<Void>> responses = new ArrayList<>();
         posters.forEach(poster -> responses.add(taskExecutor.submit(poster)));
 
-        checkCompletion(responses);
+        checkCompletion(responses, errors);
         log.debug("Queue size {}", queue.size());
     }
 
@@ -184,21 +190,24 @@ public class PostInterestForSavingTasklet implements Tasklet {
         return list.subList(fromIndex, toIndex);
     }
 
-    private void checkCompletion(List<Future<Void>> responses) throws JobExecutionException {
-        List<Throwable> errors = new ArrayList<>();
-        for (Future<Void> f : responses) {
+    private void checkCompletion(List<Future<Void>> responses, List<Throwable> errors) throws JobExecutionException {
+        for (Future<Void> response : responses) {
             try {
-                f.get();
+                response.get();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                log.error("Interrupted while interest posting entries", e);
                 errors.add(e);
+                break;
             } catch (ExecutionException e) {
                 log.error("Execution exception while interest posting entries", e);
-                errors.add(e.getCause() != null ? e.getCause() : e);
+                if (e.getCause() instanceof MultiException multiException) {
+                    errors.addAll(multiException.getCauses());
+                } else {
+                    errors.add(e.getCause());
+                }
             }
         }
-        if (!errors.isEmpty()) {
+        if (Thread.currentThread().isInterrupted()) {
             throw new JobExecutionException(errors);
         }
     }

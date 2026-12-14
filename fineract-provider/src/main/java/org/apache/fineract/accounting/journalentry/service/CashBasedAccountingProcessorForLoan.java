@@ -71,37 +71,35 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
                 continue;
             }
 
-            /** Handle Disbursements **/
+            // Handle Disbursements
             if (transactionType.isDisbursement()) {
                 createJournalEntriesForDisbursements(loanDTO, loanTransactionDTO, office);
             }
-            /***
-             * Logic for repayments, repayments at disbursement (except charge adjustment)
-             ***/
+            // Logic for repayments, repayments at disbursement (except charge adjustment)
             else if ((transactionType.isRepaymentType() && !transactionType.isChargeAdjustment())
                     || transactionType.isRepaymentAtDisbursement() || transactionType.isChargePayment()) {
                 createJournalEntriesForRepayments(loanDTO, loanTransactionDTO, office);
             }
 
-            /** Logic for handling recovery payments **/
+            // Logic for handling recovery payments
             else if (transactionType.isRecoveryRepayment()) {
                 createJournalEntriesForRecoveryRepayments(loanDTO, loanTransactionDTO, office);
             }
 
-            /** Logic for Refunds of Overpayments **/
+            // Logic for Refunds of Overpayments
             else if (transactionType.isRefund()) {
                 createJournalEntriesForRefund(loanDTO, loanTransactionDTO, office);
             }
 
-            /** Logic for Credit Balance Refunds **/
+            // Logic for Credit Balance Refunds
             else if (transactionType.isCreditBalanceRefund()) {
                 createJournalEntriesForCreditBalanceRefund(loanDTO, loanTransactionDTO, office);
             }
 
-            /***
+            /*
              * Only principal write off affects cash based accounting (interest and fee write off need not be
              * considered). Debit losses written off and credit Loan Portfolio
-             **/
+             */
             else if (transactionType.isWriteOff()) {
                 final BigDecimal principalAmount = loanTransactionDTO.getPrincipal();
                 if (principalAmount != null && principalAmount.compareTo(BigDecimal.ZERO) > 0) {
@@ -114,7 +112,7 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
                     || transactionType.isWithdrawTransfer()) {
                 createJournalEntriesForTransfers(loanDTO, loanTransactionDTO, office);
             }
-            /** Logic for Refunds of Active Loans **/
+            // Logic for Refunds of Active Loans
             else if (transactionType.isRefundForActiveLoans()) {
                 createJournalEntriesForRefundForActiveLoan(loanDTO, loanTransactionDTO, office);
             }
@@ -413,10 +411,6 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
 
     /**
      * Handle chargeback journal entry creation
-     *
-     * @param loanDTO
-     * @param loanTransactionDTO
-     * @param office
      */
     private void createJournalEntriesForChargeback(LoanDTO loanDTO, LoanTransactionDTO loanTransactionDTO, Office office) {
         // loan properties
@@ -436,10 +430,6 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
 
     /**
      * Debit loan Portfolio and credit Fund source for a Disbursement <br/>
-     *
-     * @param loanDTO
-     * @param loanTransactionDTO
-     * @param office
      */
     private void createJournalEntriesForDisbursements(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO,
             final Office office) {
@@ -479,10 +469,6 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
 
     /**
      * Debit loan Portfolio and credit Fund source for a Disbursement <br/>
-     *
-     * @param loanDTO
-     * @param loanTransactionDTO
-     * @param office
      */
     private void createJournalEntriesForRefund(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO, final Office office) {
         // loan properties
@@ -695,7 +681,7 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
                     creditEntry.getValue(), glAccount);
         }
 
-        /*** create a single debit entry for the entire amount **/
+        // create a single debit entry for the entire amount
         if (loanTransactionDTO.isLoanToLoanTransfer()) {
             this.helper.createDebitJournalEntryForLoan(office, currencyCode, FinancialActivity.ASSET_TRANSFER.getValue(), loanProductId,
                     paymentTypeId, loanId, transactionId, transactionDate, totalDebitAmount);
@@ -711,10 +697,8 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
             }
         }
 
-        /**
-         * Charge Refunds have an extra refund related pair of journal entries in addition to those related to the
-         * repayment above
-         ***/
+        // Charge Refunds have an extra refund related pair of journal entries in addition to those related to the
+        // repayment above
         if (totalDebitAmount.compareTo(BigDecimal.ZERO) > 0) {
             if (loanTransactionDTO.getTransactionType().isChargeRefund()) {
                 Integer incomeAccount = this.helper.getValueForFeeOrPenaltyIncomeAccount(loanTransactionDTO.getChargeRefundChargeType());
@@ -819,7 +803,7 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
             }
         }
 
-        /*** create a single debit entry for the entire amount **/
+        // create a single debit entry for the entire amount
         if (loanTransactionDTO.isLoanToLoanTransfer()) {
             this.helper.createDebitJournalEntryForLoan(office, currencyCode, FinancialActivity.ASSET_TRANSFER.getValue(), loanProductId,
                     paymentTypeId, loanId, transactionId, transactionDate, totalDebitAmount);
@@ -841,10 +825,8 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
             }
         }
 
-        /**
-         * Charge Refunds have an extra refund related pair of journal entries in addition to those related to the
-         * repayment above
-         ***/
+        // Charge Refunds have an extra refund related pair of journal entries in addition to those related to the
+        // repayment above
         if (totalDebitAmount.compareTo(BigDecimal.ZERO) > 0 && loanTransactionDTO.getTransactionType().isChargeRefund()) {
             Integer incomeAccount = this.helper.getValueForFeeOrPenaltyIncomeAccount(loanTransactionDTO.getChargeRefundChargeType());
             this.helper.createJournalEntriesForLoan(office, currencyCode, incomeAccount, CashAccountsForLoan.FUND_SOURCE.getValue(),
@@ -879,11 +861,6 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
      * treated the opposite i.e Debit Loan Portfolio and Credit Suspense Account <br/>
      *
      * All debits are turned into credits and vice versa in case of Transfer Initiation disbursals
-     *
-     *
-     * @param loanDTO
-     * @param loanTransactionDTO
-     * @param office
      */
     private void createJournalEntriesForTransfers(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO, final Office office) {
         // loan properties
@@ -1006,7 +983,7 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
                     paymentTypeId, loanId, transactionId, transactionDate, overPaymentAmount);
         }
 
-        /*** create a single debit entry (or reversal) for the entire amount **/
+        // create a single debit entry (or reversal) for the entire amount
         this.helper.createCreditJournalEntryForLoan(office, currencyCode, CashAccountsForLoan.FUND_SOURCE.getValue(), loanProductId,
                 paymentTypeId, loanId, transactionId, transactionDate, totalDebitAmount);
     }

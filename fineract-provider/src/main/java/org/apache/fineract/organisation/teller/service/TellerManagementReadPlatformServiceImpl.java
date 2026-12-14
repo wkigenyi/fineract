@@ -47,6 +47,7 @@ import org.apache.fineract.organisation.teller.data.CashierTransactionsWithSumma
 import org.apache.fineract.organisation.teller.data.TellerData;
 import org.apache.fineract.organisation.teller.domain.CashierTxnType;
 import org.apache.fineract.organisation.teller.domain.TellerStatus;
+import org.apache.fineract.organisation.teller.exception.CashierNotFoundException;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -68,7 +69,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
 
     private static final class TellerMapper implements RowMapper<TellerData> {
 
-        public String schema() {
+        private String schema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -126,9 +127,21 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
         }
     }
 
+    /**
+     * The tellers of one office, or of the caller's own office hierarchy when no office is asked for. The hierarchy
+     * restriction is kept in both cases, so an office outside the caller's own subtree yields nothing rather than
+     * another branch's tellers.
+     */
     @Override
-    public Collection<TellerData> getTellers(Long officeId) {
-        return retrieveAllTellers(false);
+    public Collection<TellerData> getTellers(final Long officeId) {
+        if (officeId == null) {
+            return retrieveAllTellers(false);
+        }
+        final String hierarchy = this.context.authenticatedUser().getOffice().getHierarchy();
+        final TellerMapper tm = new TellerMapper();
+        final String sql = "select " + tm.schema() + "where o.hierarchy like ? and t.office_id = ? order by o.hierarchy";
+
+        return this.jdbcTemplate.query(sql, tm, new Object[] { hierarchy + "%", officeId }); // NOSONAR
     }
 
     @Override
@@ -151,7 +164,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
 
             return this.jdbcTemplate.queryForObject(sql, cm, new Object[] { cashierId }); // NOSONAR
         } catch (final EmptyResultDataAccessException e) {
-            throw new StaffNotFoundException(cashierId, e);
+            throw new CashierNotFoundException(cashierId, e);
         }
     }
 
@@ -324,7 +337,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
 
     private static final class CashierMapper implements RowMapper<CashierData> {
 
-        public String schema() {
+        private String schema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -362,7 +375,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
 
     private static final class CashierTransactionMapper implements RowMapper<CashierTransactionData> {
 
-        public String cashierTxnSchema() {
+        private String cashierTxnSchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -381,7 +394,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
             return sqlBuilder.toString();
         }
 
-        public String savingsTxnSchema() {
+        private String savingsTxnSchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -419,7 +432,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
             return sqlBuilder.toString();
         }
 
-        public String loansTxnSchema() {
+        private String loansTxnSchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -457,7 +470,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
             return sqlBuilder.toString();
         }
 
-        public String clientTxnSchema() {
+        private String clientTxnSchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -526,7 +539,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
 
     private static final class CashierTransactionSummaryMapper implements RowMapper<CashierTransactionTypeTotalsData> {
 
-        public String cashierTxnSummarySchema(String nextDay) {
+        private String cashierTxnSummarySchema(String nextDay) {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 

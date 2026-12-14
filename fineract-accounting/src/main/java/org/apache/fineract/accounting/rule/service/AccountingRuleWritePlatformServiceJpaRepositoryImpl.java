@@ -28,7 +28,6 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.fineract.accounting.closure.api.GLClosureJsonInputParams;
 import org.apache.fineract.accounting.glaccount.domain.GLAccount;
 import org.apache.fineract.accounting.glaccount.domain.GLAccountRepositoryWrapper;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntryType;
@@ -58,17 +57,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class AccountingRuleWritePlatformServiceJpaRepositoryImpl implements AccountingRuleWritePlatformService {
 
-    private final AccountingRuleRepositoryWrapper accountingRuleRepositoryWrapper;
-    private final AccountingRuleRepository accountingRuleRepository;
-    private final GLAccountRepositoryWrapper accountRepositoryWrapper;
-    private final OfficeRepositoryWrapper officeRepositoryWrapper;
-    private final AccountingRuleCommandFromApiJsonDeserializer fromApiJsonDeserializer;
-    private final CodeValueRepository codeValueRepository;
+    protected final AccountingRuleRepositoryWrapper accountingRuleRepositoryWrapper;
+    protected final AccountingRuleRepository accountingRuleRepository;
+    protected final GLAccountRepositoryWrapper accountRepositoryWrapper;
+    protected final OfficeRepositoryWrapper officeRepositoryWrapper;
+    protected final AccountingRuleCommandFromApiJsonDeserializer fromApiJsonDeserializer;
+    protected final CodeValueRepository codeValueRepository;
 
-    /**
-     * @param command
-     * @param dve
-     */
     private void handleAccountingRuleIntegrityIssues(final JsonCommand command, final Throwable realCause,
             final NonTransientDataAccessException dve) {
         if (realCause.getMessage().contains("accounting_rule_name_unique")) {
@@ -90,7 +85,7 @@ public class AccountingRuleWritePlatformServiceJpaRepositoryImpl implements Acco
             this.fromApiJsonDeserializer.validateForCreate(command.json());
 
             // check office is valid
-            final Long officeId = command.longValueOfParameterNamed(GLClosureJsonInputParams.OFFICE_ID.getValue());
+            final Long officeId = command.longValueOfParameterNamed(AccountingRuleJsonInputParams.OFFICE_ID.getValue());
             Office office = null;
             if (officeId != null) {
                 office = this.officeRepositoryWrapper.findOneWithNotFoundDetection(officeId);

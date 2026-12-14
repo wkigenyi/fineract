@@ -34,6 +34,7 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
@@ -41,6 +42,7 @@ import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.Money;
+import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.organisation.monetary.mapper.CurrencyMapper;
 import org.apache.fineract.organisation.workingdays.data.AdjustedDateDetailsDTO;
 import org.apache.fineract.organisation.workingdays.domain.RepaymentRescheduleType;
@@ -958,14 +960,6 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
         }
     }
 
-    /**
-     * @param loanApplicationTerms
-     * @param holidayDetailDTO
-     * @param currency
-     * @param scheduleParams
-     * @param lastRestDate
-     * @param detail
-     */
     private void handleLatePayments(final LoanApplicationTerms loanApplicationTerms, final HolidayDetailDTO holidayDetailDTO,
             final MonetaryCurrency currency, LoanScheduleParams scheduleParams, LocalDate lastRestDate, RecalculationDetail detail) {
         updateLatePaidAmountsToPrincipalMap(detail.getTransaction(), loanApplicationTerms, currency, holidayDetailDTO, lastRestDate,
@@ -1063,15 +1057,6 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
         }
     }
 
-    /**
-     * @param loanApplicationTerms
-     * @param scheduleParams
-     * @param previousRepaymentDate
-     * @param scheduledDueDate
-     * @param interestRatesForInstallments
-     * @param mc
-     * @return
-     */
     private LoanTermVariationParams applyLoanTermVariations(final LoanApplicationTerms loanApplicationTerms,
             final LoanScheduleParams scheduleParams, final LocalDate previousRepaymentDate, final LocalDate scheduledDueDate,
             Collection<LoanTermVariationsData> interestRatesForInstallments, PaymentPeriodsInOneYearCalculator calculator, MathContext mc) {
@@ -1119,7 +1104,7 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
                 continue;
             }
             switch (loanTermVariationsData.getTermVariationType()) {
-                case INSERT_INSTALLMENT:
+                case INSERT_INSTALLMENT -> {
                     scheduleParams.setActualRepaymentDate(previousRepaymentDate);
                     modifiedScheduledDueDate = loanTermVariationsData.getTermVariationApplicableFrom();
                     if (loanTermVariationsData.getDecimalValue() != null) {
@@ -1132,14 +1117,14 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
                         recalculateAmounts = true;
                     }
                     loanTermVariationsData.setProcessed(true);
-                break;
-                case DELETE_INSTALLMENT:
+                }
+                case DELETE_INSTALLMENT -> {
                     if (DateUtils.isEqual(modifiedScheduledDueDate, loanTermVariationsData.getTermVariationApplicableFrom())) {
                         skipPeriod = true;
                         loanTermVariationsData.setProcessed(true);
                     }
-                break;
-                case EMI_AMOUNT:
+                }
+                case EMI_AMOUNT -> {
                     if (loanTermVariationsData.isSpecificToInstallment()) {
                         loanApplicationTerms.setCurrentPeriodFixedEmiAmount(loanTermVariationsData.getDecimalValue());
                         recalculateAmounts = true;
@@ -1148,8 +1133,8 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
                         loanApplicationTerms.setFixedEmiAmount(loanTermVariationsData.getDecimalValue());
                     }
                     loanTermVariationsData.setProcessed(true);
-                break;
-                case PRINCIPAL_AMOUNT:
+                }
+                case PRINCIPAL_AMOUNT -> {
                     if (loanTermVariationsData.isSpecificToInstallment()) {
                         loanApplicationTerms.setCurrentPeriodFixedPrincipalAmount(loanTermVariationsData.getDecimalValue());
                         recalculateAmounts = true;
@@ -1157,8 +1142,8 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
                         loanApplicationTerms.setFixedPrincipalAmount(loanTermVariationsData.getDecimalValue());
                     }
                     loanTermVariationsData.setProcessed(true);
-                break;
-                case EXTEND_REPAYMENT_PERIOD:
+                }
+                case EXTEND_REPAYMENT_PERIOD -> {
                     Integer rescheduleNumberOfRepayments = loanApplicationTerms.getNumberOfRepayments();
                     rescheduleNumberOfRepayments += loanTermVariationsData.getDecimalValue().intValue();
                     loanApplicationTerms.updateNumberOfRepayments(rescheduleNumberOfRepayments);
@@ -1171,42 +1156,36 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
                     adjustInstallmentOrPrincipalAmount(loanApplicationTerms, scheduleParams.getTotalCumulativePrincipal(),
                             scheduleParams.getPeriodNumber(), mc);
                     loanTermVariationsData.setProcessed(true);
-                break;
-                case GRACE_ON_PRINCIPAL:
+                }
+                case GRACE_ON_PRINCIPAL -> {
                     loanApplicationTerms.updatePrincipalGrace(loanTermVariationsData.getDecimalValue().intValue());
                     Integer interestPaymentGrace = 0;
                     loanApplicationTerms.updateInterestPaymentGrace(interestPaymentGrace);
                     loanApplicationTerms.updatePeriodNumberApplicableForPrincipalOrInterestGrace(scheduleParams.getPeriodNumber());
                     loanTermVariationsData.setProcessed(true);
-                break;
-                case GRACE_ON_INTEREST:
+                }
+                case GRACE_ON_INTEREST -> {
                     loanApplicationTerms.updateInterestPaymentGrace(loanTermVariationsData.getDecimalValue().intValue());
                     Integer principalGrace = 0;
                     loanApplicationTerms.updatePrincipalGrace(principalGrace);
                     loanApplicationTerms.updatePeriodNumberApplicableForPrincipalOrInterestGrace(scheduleParams.getPeriodNumber());
                     loanApplicationTerms.updateTotalInterestAccounted(scheduleParams.getTotalCumulativeInterest());
                     loanTermVariationsData.setProcessed(true);
-                break;
-                default:
-                break;
-
+                }
+                default -> {
+                }
             }
         }
         return new LoanTermVariationParams(skipPeriod, recalculateAmounts, modifiedScheduledDueDate, variationsData);
     }
 
     /**
-     * @param loanApplicationTerms
-     * @param scheduledDueDate
-     * @param exceptionDataListIterator
-     * @param instalmentNumber
      * @param totalCumulativePrincipal
      *            TODO
      * @param totalCumulativeInterest
      *            TODO
      * @param mc
      *            TODO
-     * @return
      */
     private LoanTermVariationParams applyExceptionLoanTermVariations(final LoanApplicationTerms loanApplicationTerms,
             final LocalDate scheduledDueDate, final ListIterator<LoanTermVariationsData> exceptionDataListIterator, int instalmentNumber,
@@ -1235,32 +1214,32 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
                 continue;
             }
             switch (loanTermVariationsData.getTermVariationType()) {
-                case INSERT_INSTALLMENT:
+                case INSERT_INSTALLMENT -> {
                     modifiedScheduledDueDate = loanTermVariationsData.getTermVariationApplicableFrom();
                     variationsData.add(loanTermVariationsData);
-                break;
-                case DELETE_INSTALLMENT:
+                }
+                case DELETE_INSTALLMENT -> {
                     if (DateUtils.isEqual(modifiedScheduledDueDate, loanTermVariationsData.getTermVariationApplicableFrom())) {
                         skipPeriod = true;
                         variationsData.add(loanTermVariationsData);
                     }
-                break;
-                case GRACE_ON_PRINCIPAL:
+                }
+                case GRACE_ON_PRINCIPAL -> {
                     loanApplicationTerms.updatePrincipalGrace(loanTermVariationsData.getDecimalValue().intValue());
                     Integer interestPaymentGrace = 0;
                     loanApplicationTerms.updateInterestPaymentGrace(interestPaymentGrace);
                     loanApplicationTerms.updatePeriodNumberApplicableForPrincipalOrInterestGrace(instalmentNumber);
                     variationsData.add(loanTermVariationsData);
-                break;
-                case GRACE_ON_INTEREST:
+                }
+                case GRACE_ON_INTEREST -> {
                     loanApplicationTerms.updateInterestPaymentGrace(loanTermVariationsData.getDecimalValue().intValue());
                     Integer principalGrace = 0;
                     loanApplicationTerms.updatePrincipalGrace(principalGrace);
                     loanApplicationTerms.updatePeriodNumberApplicableForPrincipalOrInterestGrace(instalmentNumber);
                     loanApplicationTerms.updateTotalInterestAccounted(totalCumulativeInterest);
                     variationsData.add(loanTermVariationsData);
-                break;
-                case EXTEND_REPAYMENT_PERIOD:
+                }
+                case EXTEND_REPAYMENT_PERIOD -> {
                     Integer rescheduleNumberOfRepayments = loanApplicationTerms.getNumberOfRepayments();
                     rescheduleNumberOfRepayments += loanTermVariationsData.getDecimalValue().intValue();
                     loanApplicationTerms.updateNumberOfRepayments(rescheduleNumberOfRepayments);
@@ -1272,21 +1251,14 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
                     loanTermVariationsData.setProcessed(true);
                     loanApplicationTerms.updateAccountedTillPeriod(instalmentNumber - 1, totalCumulativePrincipal, totalCumulativeInterest,
                             loanTermVariationsData.getDecimalValue().intValue());
-                break;
-                default:
-                break;
-
+                }
+                default -> {
+                }
             }
         }
         return new LoanTermVariationParams(skipPeriod, recalculateAmounts, modifiedScheduledDueDate, variationsData);
     }
 
-    /**
-     * @param loanApplicationTerms
-     * @param scheduleParams
-     * @param interestRates
-     * @param interestRatesForInstallments
-     */
     private void applyLoanVariationsForPartialScheduleGenerate(final LoanApplicationTerms loanApplicationTerms,
             LoanScheduleParams scheduleParams, final Collection<LoanTermVariationsData> interestRates,
             final Collection<LoanTermVariationsData> interestRatesForInstallments) {
@@ -1295,14 +1267,10 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
             LoanTermVariationsData variation = loanApplicationTerms.getLoanTermVariations().nextVariation();
             if (!variation.isSpecificToInstallment()) {
                 switch (variation.getTermVariationType()) {
-                    case EMI_AMOUNT:
-                        loanApplicationTerms.setFixedEmiAmount(variation.getDecimalValue());
-                    break;
-                    case PRINCIPAL_AMOUNT:
-                        loanApplicationTerms.setFixedPrincipalAmount(variation.getDecimalValue());
-                    break;
-                    default:
-                    break;
+                    case EMI_AMOUNT -> loanApplicationTerms.setFixedEmiAmount(variation.getDecimalValue());
+                    case PRINCIPAL_AMOUNT -> loanApplicationTerms.setFixedPrincipalAmount(variation.getDecimalValue());
+                    default -> {
+                    }
                 }
             }
 
@@ -1555,23 +1523,22 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
             final Money totalCumulativePrincipal, int periodNumber, final MathContext mc) {
         if (reducePrincipal.isGreaterThanZero()) {
             switch (loanApplicationTerms.getRescheduleStrategyMethod()) {
-                case REDUCE_EMI_AMOUNT:
+                case REDUCE_EMI_AMOUNT -> {
                     adjustInstallmentOrPrincipalAmount(loanApplicationTerms, totalCumulativePrincipal, periodNumber, mc);
                     reducePrincipal = reducePrincipal.zero();
-                break;
-                case REDUCE_NUMBER_OF_INSTALLMENTS:
+                }
+                case REDUCE_NUMBER_OF_INSTALLMENTS ->
                     // number of installments will reduce but emi amount won't
                     // get effected
                     reducePrincipal = reducePrincipal.zero();
-                break;
-                case RESCHEDULE_NEXT_REPAYMENTS:
-                // will reduce principal from the reduce Principal for each
-                // installment(means installments will have less emi amount)
-                // until this
-                // amount becomes zero
-                break;
-                default:
-                break;
+                case RESCHEDULE_NEXT_REPAYMENTS -> {
+                    // will reduce principal from the reduce Principal for each
+                    // installment(means installments will have less emi amount)
+                    // until this
+                    // amount becomes zero
+                }
+                default -> {
+                }
             }
         }
         return reducePrincipal;
@@ -1786,20 +1753,18 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
         Money feeCharged = Money.zero(currency);
         Money penaltyCharged = Money.zero(currency);
         switch (loanApplicationTerms.getInterestRecalculationCompoundingMethod()) {
-            case INTEREST:
-                interestCharged = interestCharged.plus(loanRepaymentScheduleInstallment.getInterestCharged(currency));
-            break;
-            case FEE:
+            case INTEREST -> interestCharged = interestCharged.plus(loanRepaymentScheduleInstallment.getInterestCharged(currency));
+            case FEE -> {
                 feeCharged = feeCharged.plus(loanRepaymentScheduleInstallment.getFeeChargesCharged(currency));
                 penaltyCharged = penaltyCharged.plus(loanRepaymentScheduleInstallment.getPenaltyChargesCharged(currency));
-            break;
-            case INTEREST_AND_FEE:
+            }
+            case INTEREST_AND_FEE -> {
                 interestCharged = interestCharged.plus(loanRepaymentScheduleInstallment.getInterestCharged(currency));
                 feeCharged = feeCharged.plus(loanRepaymentScheduleInstallment.getFeeChargesCharged(currency));
                 penaltyCharged = penaltyCharged.plus(loanRepaymentScheduleInstallment.getPenaltyChargesCharged(currency));
-            break;
-            default:
-            break;
+            }
+            default -> {
+            }
         }
         return interestCharged.plus(feeCharged).plus(penaltyCharged);
     }
@@ -1885,8 +1850,8 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
      * as per rest) changes to single map for interest calculation
      *
      */
-    private TreeMap<LocalDate, Money> mergeVariationsToMap(LoanApplicationTerms loanApplicationTerms, final LoanScheduleParams params) {
-        TreeMap<LocalDate, Money> map = new TreeMap<>(params.getLatePaymentMap());
+    private SortedMap<LocalDate, Money> mergeVariationsToMap(LoanApplicationTerms loanApplicationTerms, final LoanScheduleParams params) {
+        SortedMap<LocalDate, Money> map = new TreeMap<>(params.getLatePaymentMap());
         for (Map.Entry<LocalDate, Money> mapEntry : params.getDisburseDetailMap().entrySet()) {
             Money value = mapEntry.getValue();
             if (map.containsKey(mapEntry.getKey())) {
@@ -1964,7 +1929,7 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
     public abstract PrincipalInterest calculatePrincipalInterestComponentsForPeriod(PaymentPeriodsInOneYearCalculator calculator,
             BigDecimal interestCalculationGraceOnRepaymentPeriodFraction, Money totalCumulativePrincipal, Money totalCumulativeInterest,
             Money totalInterestDueForLoan, Money cumulatingInterestPaymentDueToGrace, Money outstandingBalance,
-            LoanApplicationTerms loanApplicationTerms, int periodNumber, MathContext mc, TreeMap<LocalDate, Money> principalVariation,
+            LoanApplicationTerms loanApplicationTerms, int periodNumber, MathContext mc, SortedMap<LocalDate, Money> principalVariation,
             Map<LocalDate, Money> compoundingMap, LocalDate periodStartDate, LocalDate periodEndDate,
             Collection<LoanTermVariationsData> termVariations);
 
@@ -2120,7 +2085,9 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
         } else {
             amount = amount.add(principalDisbursed.getAmount());
         }
-        BigDecimal loanChargeAmt = amount.multiply(loanCharge.getPercentage()).divide(BigDecimal.valueOf(100), mc);
+        // capped like the charge's own amount, so the installment never carries more than the charge
+        BigDecimal loanChargeAmt = loanCharge
+                .minimumAndMaximumCap(amount.multiply(loanCharge.getPercentage()).divide(BigDecimal.valueOf(100), mc));
         cumulative = cumulative.plus(loanChargeAmt);
         return cumulative;
     }
@@ -2343,8 +2310,12 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
                         }
                         isFirstRepayment = false;
                         LocalDate prevLastInstDate = lastInstallmentDate;
-                        lastInstallmentDate = getScheduledDateGenerator()
-                                .adjustRepaymentDate(actualRepaymentDate, loanApplicationTerms, holidayDetailDTO).getChangedScheduleDate();
+                        final AdjustedDateDetailsDTO adjustedDateDetailsDTO = getScheduledDateGenerator()
+                                .adjustRepaymentDate(actualRepaymentDate, loanApplicationTerms, holidayDetailDTO);
+                        lastInstallmentDate = adjustedDateDetailsDTO.getChangedScheduleDate();
+                        // a "reschedule to next repayment date" holiday moves the repayment chain itself, as in the
+                        // full generation; keeping the unmoved date pulls every regenerated due date back one period
+                        actualRepaymentDate = adjustedDateDetailsDTO.getChangedActualRepaymentDate();
                         LocalDate modifiedLastInstDate = null;
                         LoanTermVariationsData variation1 = null;
                         boolean hasDueDateVariation = false;
@@ -2688,23 +2659,22 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
 
         if (isEarlyPaid && applicationTerms.getRescheduleStrategyMethod() != null) {
             switch (applicationTerms.getRescheduleStrategyMethod()) {
-                case REDUCE_EMI_AMOUNT:
+                case REDUCE_EMI_AMOUNT -> {
                     adjustInstallmentOrPrincipalAmount(applicationTerms, totalCumulativePrincipal, periodNumber, mc);
                     earlyPaidAmount = earlyPaidAmount.zero();
-                break;
-                case REDUCE_NUMBER_OF_INSTALLMENTS:
+                }
+                case REDUCE_NUMBER_OF_INSTALLMENTS ->
                     // number of installments will reduce but emi amount won't
                     // get effected
                     earlyPaidAmount = earlyPaidAmount.zero();
-                break;
-                case RESCHEDULE_NEXT_REPAYMENTS:
-                // will reduce principal from the reduce Principal for each
-                // installment(means installments will have less emi amount)
-                // until this
-                // amount becomes zero
-                break;
-                default:
-                break;
+                case RESCHEDULE_NEXT_REPAYMENTS -> {
+                    // will reduce principal from the reduce Principal for each
+                    // installment(means installments will have less emi amount)
+                    // until this
+                    // amount becomes zero
+                }
+                default -> {
+                }
             }
         }
 
@@ -2854,8 +2824,9 @@ public abstract class AbstractCumulativeLoanScheduleGenerator implements LoanSch
         }
         int totalNumberOfDays = DateUtils.getExactDifferenceInDays(startDate, dueDate);
         int daysToBeAccrued = DateUtils.getExactDifferenceInDays(startDate, targetDate);
-        double interestPerDay = interest.doubleValue() / totalNumberOfDays;
-        interestPortion = BigDecimal.valueOf(interestPerDay * daysToBeAccrued);
+        // Multiply before dividing in BigDecimal: dividing first in double can round a half cent the wrong way
+        interestPortion = interest.multiply(BigDecimal.valueOf(daysToBeAccrued)).divide(BigDecimal.valueOf(totalNumberOfDays),
+                MoneyHelper.getMathContext());
         return Money.of(currency, interestPortion);
     }
 }

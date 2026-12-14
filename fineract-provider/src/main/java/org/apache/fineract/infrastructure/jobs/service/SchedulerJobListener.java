@@ -18,7 +18,8 @@
  */
 package org.apache.fineract.infrastructure.jobs.service;
 
-import java.util.Date;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
@@ -41,8 +42,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class SchedulerJobListener implements JobListener {
 
-    private final SchedularWritePlatformService schedularService;
     private final TenantDetailsService tenantDetailsService;
+    private final ScheduledJobReadService scheduledJobReadService;
+    private final SchedulerWritePlatformService schedulerService;
 
     @Override
     public String getName() {
@@ -72,8 +74,8 @@ public class SchedulerJobListener implements JobListener {
 
             final JobKey key = context.getJobDetail().getKey();
             final String jobKey = key.getName() + SchedulerServiceConstants.JOB_KEY_SEPERATOR + key.getGroup();
-            final ScheduledJobDetail scheduledJobDetails = this.schedularService.findByJobKey(jobKey);
-            final Long version = this.schedularService.fetchMaxVersionBy(jobKey) + 1;
+            final ScheduledJobDetail scheduledJobDetails = this.scheduledJobReadService.findByJobKey(jobKey);
+            final Long version = this.scheduledJobReadService.fetchMaxVersionBy(jobKey) + 1;
             String status = SchedulerServiceConstants.STATUS_SUCCESS;
             String errorMessage = null;
             String errorLog = null;
@@ -100,18 +102,19 @@ public class SchedulerJobListener implements JobListener {
                 triggerType = context.getMergedJobDataMap().getString(SchedulerServiceConstants.TRIGGER_TYPE_REFERENCE);
             }
             if (SchedulerServiceConstants.TRIGGER_TYPE_CRON.equals(triggerType) && trigger.getNextFireTime() != null
-                    && trigger.getNextFireTime().after(scheduledJobDetails.getNextRunTime())) {
-                scheduledJobDetails.setNextRunTime(trigger.getNextFireTime());
+                    && trigger.getNextFireTime().toInstant().isAfter(scheduledJobDetails.getNextRunTime())) {
+                scheduledJobDetails.setNextRunTime(trigger.getNextFireTime().toInstant());
             }
 
-            scheduledJobDetails.setPreviousRunStartTime(context.getFireTime());
+            scheduledJobDetails.setPreviousRunStartTime(context.getFireTime().toInstant());
             scheduledJobDetails.setCurrentlyRunning(false);
 
             final ScheduledJobRunHistory runHistory = new ScheduledJobRunHistory().setScheduledJobDetail(scheduledJobDetails)
-                    .setVersion(version).setStartTime(context.getFireTime()).setEndTime(new Date()).setStatus(status)
+                    .setVersion(version).setStartTime(context.getFireTime().toInstant())
+                    .setEndTime(Instant.now().truncatedTo(ChronoUnit.MILLIS)).setStatus(status)
                     .setErrorMessage(truncate(errorMessage, 60000)).setTriggerType(triggerType).setErrorLog(truncate(errorLog, 60000));
 
-            this.schedularService.saveOrUpdate(scheduledJobDetails, runHistory);
+            this.schedulerService.saveOrUpdate(scheduledJobDetails, runHistory);
         } finally {
             if (contextInitialized) {
                 ThreadLocalContextUtil.reset();

@@ -21,9 +21,11 @@ package org.apache.fineract.portfolio.account.domain;
 import static org.apache.fineract.portfolio.account.api.AccountTransfersApiConstants.transferAmountParamName;
 import static org.apache.fineract.portfolio.account.api.AccountTransfersApiConstants.transferDateParamName;
 import static org.apache.fineract.portfolio.account.api.AccountTransfersApiConstants.transferDescriptionParamName;
+import static org.apache.fineract.portfolio.account.api.AccountTransfersApiConstants.transferTimeParamName;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetTime;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.portfolio.account.data.AccountTransferDTO;
@@ -52,12 +54,14 @@ public class AccountTransferAssembler {
                 fromSavingsAccount, toSavingsAccount);
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(transferDateParamName);
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transferTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed(transferAmountParamName);
         final Money transactionMonetaryAmount = Money.of(fromSavingsAccount.getCurrency(), transactionAmount);
 
         final String description = command.stringValueOfParameterNamed(transferDescriptionParamName);
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.savingsToSavingsTransfer(accountTransferDetails,
-                withdrawal, deposit, transactionDate, transactionMonetaryAmount, description, withdrawal.getPaymentDetail());
+                withdrawal, deposit, transactionDate, transactionTime, transactionMonetaryAmount, description,
+                withdrawal.getPaymentDetail());
         accountTransferDetails.addAccountTransferTransaction(accountTransferTransaction);
         return accountTransferDetails;
     }
@@ -68,13 +72,14 @@ public class AccountTransferAssembler {
         final AccountTransferDetails accountTransferDetails = this.accountTransferDetailAssembler.assembleSavingsToLoanTransfer(command,
                 fromSavingsAccount, toLoanAccount);
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(transferDateParamName);
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transferTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed(transferAmountParamName);
         final Money transactionMonetaryAmount = Money.of(fromSavingsAccount.getCurrency(), transactionAmount);
 
         final String description = command.stringValueOfParameterNamed(transferDescriptionParamName);
 
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.savingsToLoanTransfer(accountTransferDetails,
-                withdrawal, loanRepaymentTransaction, transactionDate, transactionMonetaryAmount, description,
+                withdrawal, loanRepaymentTransaction, transactionDate, transactionTime, transactionMonetaryAmount, description,
                 withdrawal.getPaymentDetail());
         accountTransferDetails.addAccountTransferTransaction(accountTransferTransaction);
         return accountTransferDetails;
@@ -87,13 +92,15 @@ public class AccountTransferAssembler {
                 fromLoanAccount, toSavingsAccount);
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(transferDateParamName);
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transferTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed(transferAmountParamName);
         final Money transactionMonetaryAmount = Money.of(toSavingsAccount.getCurrency(), transactionAmount);
 
         final String description = command.stringValueOfParameterNamed(transferDescriptionParamName);
 
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.loanTosavingsTransfer(accountTransferDetails,
-                deposit, loanRefundTransaction, transactionDate, transactionMonetaryAmount, description, deposit.getPaymentDetail());
+                deposit, loanRefundTransaction, transactionDate, transactionTime, transactionMonetaryAmount, description,
+                deposit.getPaymentDetail());
         accountTransferDetails.addAccountTransferTransaction(accountTransferTransaction);
         return accountTransferDetails;
     }
@@ -102,11 +109,8 @@ public class AccountTransferAssembler {
             final SavingsAccount fromSavingsAccount, final Loan toLoanAccount, final SavingsAccountTransaction savingsAccountTransaction,
             final LoanTransaction loanTransaction) {
         final Money transactionMonetaryAmount = Money.of(fromSavingsAccount.getCurrency(), accountTransferDTO.getTransactionAmount());
-        AccountTransferDetails accountTransferDetails = accountTransferDTO.getAccountTransferDetails();
-        if (accountTransferDetails == null) {
-            accountTransferDetails = this.accountTransferDetailAssembler.assembleSavingsToLoanTransfer(fromSavingsAccount, toLoanAccount,
-                    accountTransferDTO.getTransferType());
-        }
+        final AccountTransferDetails accountTransferDetails = this.accountTransferDetailAssembler
+                .assembleSavingsToLoanTransfer(fromSavingsAccount, toLoanAccount, accountTransferDTO.getTransferType());
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.savingsToLoanTransfer(accountTransferDetails,
                 savingsAccountTransaction, loanTransaction, accountTransferDTO.getTransactionDate(), transactionMonetaryAmount,
                 accountTransferDTO.getDescription(), accountTransferDTO.getPaymentDetail());
@@ -118,11 +122,8 @@ public class AccountTransferAssembler {
             final SavingsAccount fromSavingsAccount, final SavingsAccount toSavingsAccount, final SavingsAccountTransaction withdrawal,
             final SavingsAccountTransaction deposit) {
         final Money transactionMonetaryAmount = Money.of(fromSavingsAccount.getCurrency(), accountTransferDTO.getTransactionAmount());
-        AccountTransferDetails accountTransferDetails = accountTransferDTO.getAccountTransferDetails();
-        if (accountTransferDetails == null) {
-            accountTransferDetails = this.accountTransferDetailAssembler.assembleSavingsToSavingsTransfer(fromSavingsAccount,
-                    toSavingsAccount, accountTransferDTO.getTransferType());
-        }
+        final AccountTransferDetails accountTransferDetails = this.accountTransferDetailAssembler
+                .assembleSavingsToSavingsTransfer(fromSavingsAccount, toSavingsAccount, accountTransferDTO.getTransferType());
 
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.savingsToSavingsTransfer(accountTransferDetails,
                 withdrawal, deposit, accountTransferDTO.getTransactionDate(), transactionMonetaryAmount,
@@ -134,11 +135,8 @@ public class AccountTransferAssembler {
     public AccountTransferDetails assembleLoanToSavingsTransfer(final AccountTransferDTO accountTransferDTO, final Loan fromLoanAccount,
             final SavingsAccount toSavingsAccount, final SavingsAccountTransaction deposit, final LoanTransaction loanRefundTransaction) {
         final Money transactionMonetaryAmount = Money.of(fromLoanAccount.getCurrency(), accountTransferDTO.getTransactionAmount());
-        AccountTransferDetails accountTransferDetails = accountTransferDTO.getAccountTransferDetails();
-        if (accountTransferDetails == null) {
-            accountTransferDetails = this.accountTransferDetailAssembler.assembleLoanToSavingsTransfer(fromLoanAccount, toSavingsAccount,
-                    accountTransferDTO.getTransferType());
-        }
+        final AccountTransferDetails accountTransferDetails = this.accountTransferDetailAssembler
+                .assembleLoanToSavingsTransfer(fromLoanAccount, toSavingsAccount, accountTransferDTO.getTransferType());
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.loanTosavingsTransfer(accountTransferDetails,
                 deposit, loanRefundTransaction, accountTransferDTO.getTransactionDate(), transactionMonetaryAmount,
                 accountTransferDTO.getDescription(), accountTransferDTO.getPaymentDetail());
@@ -149,11 +147,8 @@ public class AccountTransferAssembler {
     public AccountTransferDetails assembleLoanToLoanTransfer(final AccountTransferDTO accountTransferDTO, final Loan fromLoanAccount,
             final Loan toLoanAccount, final LoanTransaction disburseTransaction, final LoanTransaction repaymentTransaction) {
         final Money transactionMonetaryAmount = Money.of(fromLoanAccount.getCurrency(), accountTransferDTO.getTransactionAmount());
-        AccountTransferDetails accountTransferDetails = accountTransferDTO.getAccountTransferDetails();
-        if (accountTransferDetails == null) {
-            accountTransferDetails = this.accountTransferDetailAssembler.assembleLoanToLoanTransfer(fromLoanAccount, toLoanAccount,
-                    accountTransferDTO.getFromTransferType());
-        }
+        final AccountTransferDetails accountTransferDetails = this.accountTransferDetailAssembler
+                .assembleLoanToLoanTransfer(fromLoanAccount, toLoanAccount, accountTransferDTO.getFromTransferType());
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.loanToLoanTransfer(accountTransferDetails,
                 disburseTransaction, repaymentTransaction, accountTransferDTO.getTransactionDate(), transactionMonetaryAmount,
                 accountTransferDTO.getDescription(), accountTransferDTO.getPaymentDetail());
@@ -164,13 +159,10 @@ public class AccountTransferAssembler {
     public AccountTransferDetails assembleSavingsToSharesTransfer(final AccountTransferDTO accountTransferDTO,
             final SavingsAccount fromSavingsAccount, final SavingsAccountTransaction withdrawal) {
         final Money transactionMonetaryAmount = Money.of(fromSavingsAccount.getCurrency(), accountTransferDTO.getTransactionAmount());
-        AccountTransferDetails accountTransferDetails = accountTransferDTO.getAccountTransferDetails();
-        if (accountTransferDetails == null) {
-            final ShareAccount toShareAccount = this.accountTransferDetailAssembler.getShareAccountRepository()
-                    .findOneWithNotFoundDetection(accountTransferDTO.getToAccountId());
-            accountTransferDetails = this.accountTransferDetailAssembler.assembleSavingsToSharesTransfer(fromSavingsAccount, toShareAccount,
-                    accountTransferDTO.getTransferType());
-        }
+        final ShareAccount toShareAccount = this.accountTransferDetailAssembler.getShareAccountRepository()
+                .findOneWithNotFoundDetection(accountTransferDTO.getToAccountId());
+        final AccountTransferDetails accountTransferDetails = this.accountTransferDetailAssembler
+                .assembleSavingsToSharesTransfer(fromSavingsAccount, toShareAccount, accountTransferDTO.getTransferType());
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.savingsToSharesTransfer(accountTransferDetails,
                 withdrawal, accountTransferDTO.getTransactionDate(), transactionMonetaryAmount, accountTransferDTO.getDescription());
         accountTransferDetails.addAccountTransferTransaction(accountTransferTransaction);
@@ -180,13 +172,10 @@ public class AccountTransferAssembler {
     public AccountTransferDetails assembleSharesToSavingsTransfer(final AccountTransferDTO accountTransferDTO,
             final SavingsAccount toSavingsAccount, final SavingsAccountTransaction deposit) {
         final Money transactionMonetaryAmount = Money.of(toSavingsAccount.getCurrency(), accountTransferDTO.getTransactionAmount());
-        AccountTransferDetails accountTransferDetails = accountTransferDTO.getAccountTransferDetails();
-        if (accountTransferDetails == null) {
-            final ShareAccount fromShareAccount = this.accountTransferDetailAssembler.getShareAccountRepository()
-                    .findOneWithNotFoundDetection(accountTransferDTO.getFromAccountId());
-            accountTransferDetails = this.accountTransferDetailAssembler.assembleSharesToSavingsTransfer(fromShareAccount, toSavingsAccount,
-                    accountTransferDTO.getTransferType());
-        }
+        final ShareAccount fromShareAccount = this.accountTransferDetailAssembler.getShareAccountRepository()
+                .findOneWithNotFoundDetection(accountTransferDTO.getFromAccountId());
+        final AccountTransferDetails accountTransferDetails = this.accountTransferDetailAssembler
+                .assembleSharesToSavingsTransfer(fromShareAccount, toSavingsAccount, accountTransferDTO.getTransferType());
         AccountTransferTransaction accountTransferTransaction = AccountTransferTransaction.sharesToSavingsTransfer(accountTransferDetails,
                 deposit, accountTransferDTO.getTransactionDate(), transactionMonetaryAmount, accountTransferDTO.getDescription());
         accountTransferDetails.addAccountTransferTransaction(accountTransferTransaction);

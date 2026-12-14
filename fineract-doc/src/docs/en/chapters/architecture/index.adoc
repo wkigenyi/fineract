@@ -18,6 +18,8 @@ include::design.adoc[leveloffset=+1]
 
 include::persistence.adoc[leveloffset=+1]
 
+include::command-audit.adoc[leveloffset=+1]
+
 include::idempotency.adoc[leveloffset=+1]
 
 include::validation.adoc[leveloffset=+1]
@@ -25,6 +27,8 @@ include::validation.adoc[leveloffset=+1]
 include::batch-jobs.adoc[leveloffset=+1]
 
 include::loan-locking.adoc[leveloffset=+1]
+
+include::office-hierarchy-access.adoc[leveloffset=+1]
 
 include::technology.adoc[leveloffset=+1]
 

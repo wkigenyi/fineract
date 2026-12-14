@@ -20,10 +20,13 @@ package org.apache.fineract.infrastructure.core.service;
 
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.Map;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
+import org.apache.fineract.infrastructure.cache.service.ThreadLocalCacheStore;
 import org.apache.fineract.infrastructure.core.domain.ActionContext;
 import org.apache.fineract.infrastructure.core.domain.FineractContext;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
+import org.springframework.cache.Cache;
 import org.springframework.util.Assert;
 
 /**
@@ -36,7 +39,7 @@ public final class ThreadLocalContextUtil {
     private static final ThreadLocal<String> contextHolder = new ThreadLocal<>();
     private static final ThreadLocal<FineractPlatformTenant> tenantContext = new ThreadLocal<>();
     private static final ThreadLocal<String> authTokenContext = new ThreadLocal<>();
-    private static final ThreadLocal<HashMap<BusinessDateType, LocalDate>> businessDateContext = new ThreadLocal<>();
+    private static final ThreadLocal<Map<BusinessDateType, LocalDate>> businessDateContext = new ThreadLocal<>();
     private static final ThreadLocal<ActionContext> actionContext = new ThreadLocal<>();
 
     private ThreadLocalContextUtil() {}
@@ -74,12 +77,12 @@ public final class ThreadLocalContextUtil {
     }
 
     // Map is not serializable, but Hashmap is
-    public static HashMap<BusinessDateType, LocalDate> getBusinessDates() {
+    public static Map<BusinessDateType, LocalDate> getBusinessDates() {
         Assert.notNull(businessDateContext.get(), "Business dates cannot be null!");
         return businessDateContext.get();
     }
 
-    public static void setBusinessDates(HashMap<BusinessDateType, LocalDate> dates) {
+    public static void setBusinessDates(Map<BusinessDateType, LocalDate> dates) {
         Assert.notNull(dates, "Business dates cannot be null!");
         businessDateContext.set(dates);
     }
@@ -106,7 +109,10 @@ public final class ThreadLocalContextUtil {
     }
 
     public static FineractContext getContext() {
-        return new FineractContext(getDataSourceContext(), getTenant(), getAuthToken(), getBusinessDates(), getActionContext());
+        Map<BusinessDateType, LocalDate> businessDates = getBusinessDates();
+        HashMap<BusinessDateType, LocalDate> dates = businessDates instanceof HashMap ? (HashMap<BusinessDateType, LocalDate>) businessDates
+                : new HashMap<>(businessDates);
+        return new FineractContext(getDataSourceContext(), getTenant(), getAuthToken(), dates, getActionContext());
     }
 
     public static void init(final FineractContext fineractContext) {
@@ -124,6 +130,37 @@ public final class ThreadLocalContextUtil {
         authTokenContext.remove();
         businessDateContext.remove();
         actionContext.remove();
+        // Transaction-scoped cache entries must not survive from one request (or job execution) to the next.
+        ThreadLocalCacheStore.remove();
+    }
+
+    public static Runnable preservingContext(final Runnable task) {
+        return () -> {
+            final String dataSource = contextHolder.get();
+            final FineractPlatformTenant tenant = tenantContext.get();
+            final String authToken = authTokenContext.get();
+            final Map<BusinessDateType, LocalDate> businessDates = businessDateContext.get();
+            final ActionContext action = actionContext.get();
+            final Map<String, Cache> caches = ThreadLocalCacheStore.detach();
+            try {
+                task.run();
+            } finally {
+                ThreadLocalCacheStore.attach(caches);
+                restore(contextHolder, dataSource);
+                restore(tenantContext, tenant);
+                restore(authTokenContext, authToken);
+                restore(businessDateContext, businessDates);
+                restore(actionContext, action);
+            }
+        };
+    }
+
+    private static <T> void restore(final ThreadLocal<T> local, final T value) {
+        if (value == null) {
+            local.remove();
+        } else {
+            local.set(value);
+        }
     }
 
 }

@@ -30,6 +30,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.MonthDay;
+import java.time.OffsetTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -126,8 +127,6 @@ public class FromJsonHelper {
      *            The full json path to this property,the value is appended to the parameter name while generating an
      *            error message <br>
      *            Ex: property "name" in Object "person" would be named as "person.name"
-     * @param object
-     * @param supportedParams
      */
     @SuppressWarnings("AvoidHidingCauseException")
     public void checkForUnsupportedNestedParameters(final String parentPropertyName, final JsonObject object,
@@ -221,6 +220,10 @@ public class FromJsonHelper {
 
     public LocalDateTime extractLocalDateTimeNamed(final String parameterName, final JsonElement element) {
         return this.helperDelegator.extractLocalDateTimeNamed(parameterName, element, new HashSet<>());
+    }
+
+    public OffsetTime extractOffsetTimeNamed(final String parameterName, final JsonElement element) {
+        return this.helperDelegator.extractOffsetTimeNamed(parameterName, element, new HashSet<>());
     }
 
     public LocalTime extractLocalTimeNamed(final String parameterName, final JsonElement element, final String dateFormat,

@@ -56,7 +56,17 @@ public interface SavingsAccountTransactionRepository
 
     List<SavingsAccountTransaction> findByRefNo(@Param("refNo") String refNo);
 
-    @Query("select sat from SavingsAccountTransaction sat where sat.savingsAccount.id = :savingsId and sat.dateOf <= :transactionDate and sat.reversed=false")
+    @Query("select sat from SavingsAccountTransaction sat where sat.savingsAccount.id = :savingsId and sat.dateOf <= :transactionDate and sat.reversed=false and sat.reversalTransaction=false")
     List<SavingsAccountTransaction> findBySavingsAccountIdAndLessThanDateOfAndReversedIsFalse(@Param("savingsId") Long savingsId,
             @Param("transactionDate") LocalDate transactionDate, Pageable pageable);
+
+    @Query("""
+            SELECT MAX(sat.dateOf) FROM SavingsAccountTransaction sat
+            WHERE sat.savingsAccount.id = :savingsId
+              AND sat.typeOf IN :transactionTypes
+              AND sat.reversed = false
+              AND sat.reversalTransaction = false
+            """)
+    LocalDate findLastTransactionDateBySavingsIdAndTypes(@Param("savingsId") Long savingsId,
+            @Param("transactionTypes") List<Integer> transactionTypes);
 }

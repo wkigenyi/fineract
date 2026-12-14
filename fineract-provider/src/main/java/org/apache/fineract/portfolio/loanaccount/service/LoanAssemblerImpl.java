@@ -24,18 +24,22 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.accountnumberformat.domain.AccountNumberFormat;
 import org.apache.fineract.infrastructure.accountnumberformat.domain.AccountNumberFormatRepositoryWrapper;
 import org.apache.fineract.infrastructure.accountnumberformat.domain.EntityAccountType;
+import org.apache.fineract.infrastructure.accountnumberformat.service.AccountNumberGeneratorService;
 import org.apache.fineract.infrastructure.codes.domain.CodeValue;
 import org.apache.fineract.infrastructure.codes.domain.CodeValueRepositoryWrapper;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
@@ -54,12 +58,12 @@ import org.apache.fineract.organisation.staff.exception.StaffNotFoundException;
 import org.apache.fineract.organisation.staff.exception.StaffRoleException;
 import org.apache.fineract.organisation.workingdays.domain.WorkingDays;
 import org.apache.fineract.organisation.workingdays.domain.WorkingDaysRepositoryWrapper;
-import org.apache.fineract.portfolio.account.service.AccountNumberGenerator;
 import org.apache.fineract.portfolio.accountdetails.domain.AccountType;
 import org.apache.fineract.portfolio.charge.domain.Charge;
 import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.collateralmanagement.service.LoanCollateralAssembler;
+import org.apache.fineract.portfolio.common.domain.MonthEndDueDateStrategy;
 import org.apache.fineract.portfolio.common.domain.PeriodFrequencyType;
 import org.apache.fineract.portfolio.fund.domain.Fund;
 import org.apache.fineract.portfolio.fund.domain.FundRepository;
@@ -124,7 +128,7 @@ public class LoanAssemblerImpl implements LoanAssembler {
     private final ExternalIdFactory externalIdFactory;
     private final AccountNumberFormatRepositoryWrapper accountNumberFormatRepository;
     private final GLIMAccountInfoRepository glimRepository;
-    private final AccountNumberGenerator accountNumberGenerator;
+    private final AccountNumberGeneratorService accountNumberGenerator;
     private final GLIMAccountInfoWritePlatformService glimAccountInfoWritePlatformService;
     private final LoanCollateralAssembler loanCollateralAssembler;
     private final LoanDisbursementDetailsAssembler loanDisbursementDetailsAssembler;
@@ -147,6 +151,11 @@ public class LoanAssemblerImpl implements LoanAssembler {
     @Override
     public Loan assembleFrom(final Long accountId, final boolean loadLazyCollections) {
         return loanRepository.findOneWithNotFoundDetection(accountId, loadLazyCollections);
+    }
+
+    @Override
+    public Loan assembleFromInUserScope(final Long accountId) {
+        return loanRepository.findOneInUserScope(accountId, true);
     }
 
     @Override
@@ -207,7 +216,7 @@ public class LoanAssemblerImpl implements LoanAssembler {
 
         final AccountType loanAccountType = AccountType.fromName(loanTypeStr);
         if (loanAccountType.isIndividualAccount()) {
-            collateral = this.collateralAssembler.fromParsedJson(element);
+            collateral = this.collateralAssembler.fromParsedJsonForLoan(element, null);
         }
 
         final Set<LoanCharge> loanCharges = this.loanChargeAssembler.fromParsedJson(element, disbursementDetails);
@@ -225,6 +234,7 @@ public class LoanAssemblerImpl implements LoanAssembler {
         final LoanApplicationTerms loanApplicationTerms = this.loanScheduleAssembler.assembleLoanTerms(element);
         final LoanProductRelatedDetail loanProductRelatedDetail = this.loanScheduleAssembler
                 .assembleLoanProductRelatedDetail(loanApplicationTerms, element);
+        loanProductRelatedDetail.setEnableChargeAmortization(loanProduct.getLoanProductRelatedDetail().isEnableChargeAmortization());
 
         final BigDecimal interestRateDifferential = this.fromApiJsonHelper
                 .extractBigDecimalWithLocaleNamed(LoanApiConstants.interestRateDifferentialParameterName, element);
@@ -330,17 +340,7 @@ public class LoanAssemblerImpl implements LoanAssembler {
             }
 
             if (this.fromApiJsonHelper.extractBooleanNamed("isParentAccount", element) != null) {
-                // empty table check
-                // TODO: This count here is weird... and seems parent-empty and parent not empty looks the same
-                if (glimRepository.count() != 0) {
-                    // **************Parent-Not an empty
-                    // table********************
-                    createAndSetGLIMAccount(totalLoan, loan, accountNumberFormat, group, applicationId);
-                } else {
-                    // ************** Parent-empty
-                    // table********************
-                    createAndSetGLIMAccount(totalLoan, loan, accountNumberFormat, group, applicationId);
-                }
+                createAndSetGLIMAccount(totalLoan, loan, accountNumberFormat, group, applicationId);
             } else {
                 // TODO: This count here is weird...
                 if (glimRepository.count() != 0) {
@@ -365,13 +365,13 @@ public class LoanAssemblerImpl implements LoanAssembler {
                 }
             }
         } else { // for applications other than GLIM
-            loan.setAccountNumber(this.accountNumberGenerator.generate(loan, accountNumberFormat));
+            loan.setAccountNumber(this.accountNumberGenerator.generate(EntityAccountType.LOAN, loan, accountNumberFormat));
         }
     }
 
     private void createAndSetGLIMAccount(BigDecimal totalLoan, Loan loan, AccountNumberFormat accountNumberFormat, Group group,
             BigDecimal applicationId) {
-        final String accountNumber = this.accountNumberGenerator.generate(loan, accountNumberFormat);
+        final String accountNumber = this.accountNumberGenerator.generate(EntityAccountType.LOAN, loan, accountNumberFormat);
         loan.setAccountNumber(accountNumber + "1");
         GroupLoanIndividualMonitoringAccount glimAccount = glimAccountInfoWritePlatformService.createGLIMAccount(accountNumber, group,
                 totalLoan, 1L, true, LoanStatus.SUBMITTED_AND_PENDING_APPROVAL.getValue(), applicationId);
@@ -436,7 +436,9 @@ public class LoanAssemblerImpl implements LoanAssembler {
 
             if (loanProduct.getCreditAllocationRules() != null && !loanProduct.getCreditAllocationRules().isEmpty()) {
                 List<LoanCreditAllocationRule> loanCreditAllocationRules = loanProduct.getCreditAllocationRules().stream()
-                        .map(r -> new LoanCreditAllocationRule(loanApplication, r.getTransactionType(), r.getAllocationTypes())).toList();
+                        .map(r -> new LoanCreditAllocationRule(loanApplication, r.getTransactionType(), r.getAllocationTypes(),
+                                r.getAllocationStrategy()))
+                        .toList();
                 List<LoanCreditAllocationRule> creditAllocationRules = loanApplication.getCreditAllocationRules();
                 creditAllocationRules.clear();
                 creditAllocationRules.addAll(loanCreditAllocationRules);
@@ -458,6 +460,7 @@ public class LoanAssemblerImpl implements LoanAssembler {
         }
 
         final Set<LoanCharge> existingCharges = loan.getActiveCharges();
+        final List<Long> chargeIdsBeforeUpdate = loan.getLoanCharges().stream().map(LoanCharge::getId).toList();
         Map<Long, LoanChargeData> chargesMap = new HashMap<>();
         for (LoanCharge charge : existingCharges) {
             LoanChargeData chargeData = new LoanChargeData(charge.getId(), charge.getDueLocalDate(), charge.amountOrPercentage());
@@ -497,7 +500,7 @@ public class LoanAssemblerImpl implements LoanAssembler {
                 isChargeModified = true;
             } else {
                 LoanChargeData chargeData = chargesMap.get(loanCharge.getId());
-                if (loanCharge.amountOrPercentage().compareTo(chargeData.getAmountOrPercentage()) != 0
+                if (chargeData == null || loanCharge.amountOrPercentage().compareTo(chargeData.getAmountOrPercentage()) != 0
                         || (loanCharge.isSpecifiedDueDate() && !loanCharge.getDueLocalDate().equals(chargeData.getDueDate()))) {
                     isChargeModified = true;
                 }
@@ -511,10 +514,10 @@ public class LoanAssemblerImpl implements LoanAssembler {
             final AccountType loanType = AccountType.fromName(loanTypeStr);
 
             if (!StringUtils.isBlank(loanTypeStr) && loanType.isIndividualAccount()) {
-                possiblyModifedLoanCollateralItems = this.loanCollateralAssembler.fromParsedJson(command.parsedJson());
+                possiblyModifedLoanCollateralItems = this.loanCollateralAssembler.fromParsedJsonForLoan(command.parsedJson(), loan.getId());
             }
         }
-        this.loanScheduleAssembler.updateLoanApplicationAttributes(command, loan, changes);
+        this.loanScheduleAssembler.updateLoanApplicationAttributes(command, loan, loanProduct, changes);
 
         if (!changes.isEmpty()) {
             final boolean recalculateLoanSchedule = !(changes.size() == 1
@@ -589,6 +592,15 @@ public class LoanAssemblerImpl implements LoanAssembler {
                 loan.setIsFloatingInterestRate(null);
             }
             loan.updateIsInterestRecalculationEnabled();
+            // the loan takes the new product's strategy unless the request overrides it
+            if (!command.parameterExists(LoanApiConstants.monthEndDueDateStrategyParameterName)) {
+                final MonthEndDueDateStrategy productStrategy = loanProduct.getLoanProductRelatedDetail().getMonthEndDueDateStrategy();
+                if (!Objects.equals(productStrategy, loan.getLoanRepaymentScheduleDetail().getMonthEndDueDateStrategy())) {
+                    changes.put(LoanApiConstants.monthEndDueDateStrategyParameterName,
+                            productStrategy == null ? null : productStrategy.name());
+                    loan.getLoanRepaymentScheduleDetail().setMonthEndDueDateStrategy(productStrategy);
+                }
+            }
             changes.put(Loan.RECALCULATE_LOAN_SCHEDULE, true);
         }
 
@@ -669,8 +681,12 @@ public class LoanAssemblerImpl implements LoanAssembler {
             changes.put(LoanApiConstants.dateFormatParameterName, dateFormatAsInput);
             changes.put(LoanApiConstants.localeParameterName, localeAsInput);
             changes.put(Loan.RECALCULATE_LOAN_SCHEDULE, true);
-            loan.setExpectedDisbursementDate(
-                    command.localDateValueOfParameterNamed(LoanApiConstants.expectedDisbursementDateParameterName));
+            final LocalDate newExpectedDisbursementDate = command
+                    .localDateValueOfParameterNamed(LoanApiConstants.expectedDisbursementDateParameterName);
+            loan.setExpectedDisbursementDate(newExpectedDisbursementDate);
+            if (loan.getDisbursementDetails().isEmpty()) {
+                loanDisbursementService.moveDownPaymentFeesToExpectedDisbursementDate(loan, newExpectedDisbursementDate);
+            }
         }
 
         if (command.isChangeInLocalDateParameterNamed(LoanApiConstants.repaymentsStartingFromDateParameterName,
@@ -708,7 +724,7 @@ public class LoanAssemblerImpl implements LoanAssembler {
         }
 
         if (command.parameterExists(LoanApiConstants.collateralParameterName) && possiblyModifedLoanCollateralItems != null
-                && possiblyModifedLoanCollateralItems.equals(loan.getLoanCollateralManagements())) {
+                && !collateralKeys(possiblyModifedLoanCollateralItems).equals(collateralKeys(loan.getLoanCollateralManagements()))) {
             changes.put(LoanApiConstants.collateralParameterName, loanCollateralManagementMapper.map(possiblyModifedLoanCollateralItems));
         }
 
@@ -736,7 +752,10 @@ public class LoanAssemblerImpl implements LoanAssembler {
         }
 
         if (loanProduct.isMultiDisburseLoan()) {
-            loanDisbursementService.updateDisbursementDetails(loan, command, changes);
+            final boolean resentChargesBringDownPaymentFees = changes.containsKey(LoanApiConstants.chargesParameterName)
+                    && possiblyModifiedLoanCharges.stream()
+                            .anyMatch(charge -> charge.getId() == null && charge.getDisbursementDetail() != null);
+            loanDisbursementService.updateDisbursementDetails(loan, command, changes, !resentChargesBringDownPaymentFees);
             if (command.isChangeInBigDecimalParameterNamed(LoanApiConstants.maxOutstandingBalanceParameterName,
                     loan.getMaxOutstandingLoanBalance())) {
                 loan.setMaxOutstandingLoanBalance(
@@ -762,6 +781,7 @@ public class LoanAssemblerImpl implements LoanAssembler {
                 }
             }
         } else {
+            loanDisbursementService.removeDownPaymentFeesOfTranches(loan, loan.getAllDisbursementDetails());
             loan.clearDisbursementDetails();
         }
 
@@ -832,14 +852,14 @@ public class LoanAssemblerImpl implements LoanAssembler {
             if (!StringUtils.isBlank(loanTypeStr) && loanType.isIndividualAccount()) {
                 final String collateralParamName = "collateral";
                 if (changes.containsKey(collateralParamName)) {
-                    loan.updateLoanCollateral(possiblyModifedLoanCollateralItems);
+                    loan.mergeLoanCollateral(possiblyModifedLoanCollateralItems);
                 }
             }
         }
 
         final String chargesParamName = "charges";
         if (changes.containsKey(chargesParamName)) {
-            loanChargeService.updateLoanCharges(loan, possiblyModifiedLoanCharges);
+            loanChargeService.updateLoanCharges(loan, possiblyModifiedLoanCharges, chargeIdsBeforeUpdate);
         }
 
         // update installment level delinquency
@@ -933,5 +953,13 @@ public class LoanAssemblerImpl implements LoanAssembler {
         actualChanges.put(Loan.REJECTED_ON_DATE, rejectedOn.format(fmt));
         actualChanges.put(Loan.CLOSED_ON_DATE, rejectedOn.format(fmt));
         return actualChanges;
+    }
+
+    private static Set<List<Object>> collateralKeys(final Set<LoanCollateralManagement> collateral) {
+        if (collateral == null) {
+            return Set.of();
+        }
+        return collateral.stream().map(item -> Arrays.<Object>asList(item.getId(), item.getClientCollateralManagement().getId(),
+                item.getQuantity() == null ? null : item.getQuantity().stripTrailingZeros())).collect(Collectors.toSet());
     }
 }

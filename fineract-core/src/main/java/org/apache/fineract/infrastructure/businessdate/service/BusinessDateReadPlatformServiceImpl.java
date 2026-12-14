@@ -18,9 +18,11 @@
  */
 package org.apache.fineract.infrastructure.businessdate.service;
 
+import io.github.resilience4j.retry.annotation.Retry;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -69,8 +71,9 @@ public class BusinessDateReadPlatformServiceImpl implements BusinessDateReadPlat
     }
 
     @Override
-    public HashMap<BusinessDateType, LocalDate> getBusinessDates() {
-        HashMap<BusinessDateType, LocalDate> businessDateMap = new HashMap<>();
+    @Retry(name = "tenantContextLookup")
+    public Map<BusinessDateType, LocalDate> getBusinessDates() {
+        Map<BusinessDateType, LocalDate> businessDateMap = new HashMap<>();
         LocalDate tenantDate = DateUtils.getLocalDateOfTenant();
         businessDateMap.put(BusinessDateType.BUSINESS_DATE, tenantDate);
         businessDateMap.put(BusinessDateType.COB_DATE, tenantDate);

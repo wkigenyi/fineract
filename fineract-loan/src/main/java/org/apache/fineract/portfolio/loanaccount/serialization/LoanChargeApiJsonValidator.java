@@ -265,29 +265,28 @@ public final class LoanChargeApiJsonValidator {
         for (LoanCharge loanCharge : charges) {
             String errorcode = null;
             switch (loanCharge.getChargeCalculation()) {
-                case PERCENT_OF_AMOUNT:
+                case PERCENT_OF_AMOUNT -> {
                     if (loanCharge.isInstalmentFee()) {
                         errorcode = "installment." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_PRINCIPAL_CALCULATION_TYPE;
 
                     }
-                break;
-                case PERCENT_OF_AMOUNT_AND_INTEREST:
+                }
+                case PERCENT_OF_AMOUNT_AND_INTEREST -> {
                     if (loanCharge.isInstalmentFee()) {
                         errorcode = "installment." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_PRINCIPAL_CALCULATION_TYPE;
                     } else if (loanCharge.isSpecifiedDueDate()) {
                         errorcode = "specific." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_INTEREST_CALCULATION_TYPE;
                     }
-                break;
-                case PERCENT_OF_INTEREST:
+                }
+                case PERCENT_OF_INTEREST -> {
                     if (loanCharge.isSpecifiedDueDate()) {
                         errorcode = "specific." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_INTEREST_CALCULATION_TYPE;
                     } else if (loanCharge.isInstalmentFee() && loanCharge.getLoan().isProgressiveSchedule()) {
                         errorcode = "installment." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_INTEREST_CALCULATION_TYPE;
                     }
-                break;
-
-                default:
-                break;
+                }
+                default -> {
+                }
             }
             if (errorcode != null) {
                 baseDataValidator.reset().parameter("charges").failWithCode(errorcode);
@@ -331,7 +330,8 @@ public final class LoanChargeApiJsonValidator {
                             locale);
                     final Long chargeId = this.fromApiJsonHelper.extractLongNamed(LoanApiConstants.chargeIdParameterName,
                             loanChargeElement);
-                    final Long loanChargeId = this.fromApiJsonHelper.extractLongNamed(LoanApiConstants.idParameterName, element);
+                    // Must read id from the charge array element (not the top-level loan payload).
+                    final Long loanChargeId = this.fromApiJsonHelper.extractLongNamed(LoanApiConstants.idParameterName, loanChargeElement);
                     if (loanChargeId == null) {
                         baseDataValidator.reset().parameter(LoanApiConstants.chargesParameterName)
                                 .parameterAtIndexArray(LoanApiConstants.chargeIdParameterName, i).value(chargeId).notNull()
@@ -382,6 +382,14 @@ public final class LoanChargeApiJsonValidator {
                         // TODO: GeneralPlatformDomainRuleException vs PlatformApiDataValidationException
                         throw new InvalidCurrencyException("loanCharge", "attach.to.loan", errorMessage);
                     }
+                    // Only for newly added charges. Existing loan charges keep their frozen config; the current
+                    // charge definition may have changed since creation and must not re-gate modify-application.
+                    if (loanChargeId == null && chargeDefinition.isAmortized()
+                            && !loanProduct.getLoanProductRelatedDetail().isEnableChargeAmortization()) {
+                        baseDataValidator.reset().parameter(LoanApiConstants.chargesParameterName).value(chargeId)
+                                .failWithCodeAndMessage("charge.amortization.not.enabled", "Amortized charge " + chargeId
+                                        + " can be added only to a loan whose product has charge amortization enabled");
+                    }
                     if (chargeDefinition.isOverdueInstallment()) {
                         final String defaultUserMessage = "Installment charge cannot be added to the loan.";
                         throw new LoanChargeCannotBeAddedException("loanCharge", "overdue.charge", defaultUserMessage, null,
@@ -425,30 +433,29 @@ public final class LoanChargeApiJsonValidator {
         if (loanProduct.isInterestRecalculationEnabled()) {
             String errorcode = null;
             switch (chargeCalculationType) {
-                case PERCENT_OF_AMOUNT:
+                case PERCENT_OF_AMOUNT -> {
                     if (chargeTime.isInstalmentFee()) {
                         errorcode = "installment." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_PRINCIPAL_CALCULATION_TYPE;
 
                     }
-                break;
-                case PERCENT_OF_AMOUNT_AND_INTEREST:
+                }
+                case PERCENT_OF_AMOUNT_AND_INTEREST -> {
                     if (chargeTime.isInstalmentFee()) {
                         errorcode = "installment." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_PRINCIPAL_CALCULATION_TYPE;
                     } else if (chargeTime.isSpecifiedDueDate()) {
                         errorcode = "specific." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_INTEREST_CALCULATION_TYPE;
                     }
-                break;
-                case PERCENT_OF_INTEREST:
+                }
+                case PERCENT_OF_INTEREST -> {
                     if (chargeTime.isSpecifiedDueDate()) {
                         errorcode = "specific." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_INTEREST_CALCULATION_TYPE;
                     } else if (chargeTime.isInstalmentFee()
                             && loanProduct.getLoanProductRelatedDetail().getLoanScheduleType().equals(LoanScheduleType.PROGRESSIVE)) {
                         errorcode = "installment." + LoanApiConstants.LOAN_CHARGE_CAN_NOT_BE_ADDED_WITH_INTEREST_CALCULATION_TYPE;
                     }
-                break;
-
-                default:
-                break;
+                }
+                default -> {
+                }
             }
             if (errorcode != null) {
                 baseDataValidator.reset().parameter("charges").failWithCode(errorcode);

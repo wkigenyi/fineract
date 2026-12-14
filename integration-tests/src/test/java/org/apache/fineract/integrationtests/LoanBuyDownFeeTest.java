@@ -230,9 +230,8 @@ public class LoanBuyDownFeeTest extends FeignLoanTestBase {
         runAt("05 September 2024", () -> {
             // Test with negative amount (should fail)
             try {
-                PostLoansLoanIdTransactionsResponse response = makeLoanBuyDownFee(loanId,
-                        new PostLoansLoanIdTransactionsRequest().dateFormat(DATETIME_PATTERN).transactionDate("05 September 2024")
-                                .locale("en").transactionAmount(-100.0).note("Invalid negative amount"));
+                makeLoanBuyDownFee(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat(DATETIME_PATTERN)
+                        .transactionDate("05 September 2024").locale("en").transactionAmount(-100.0).note("Invalid negative amount"));
                 assertTrue(false, "Buy down fee with negative amount should have failed");
             } catch (Exception e) {
                 // Expected: validation should prevent negative amounts
@@ -241,9 +240,8 @@ public class LoanBuyDownFeeTest extends FeignLoanTestBase {
 
             // Test with zero amount (should fail)
             try {
-                PostLoansLoanIdTransactionsResponse response = makeLoanBuyDownFee(loanId,
-                        new PostLoansLoanIdTransactionsRequest().dateFormat(DATETIME_PATTERN).transactionDate("05 September 2024")
-                                .locale("en").transactionAmount(0.0).note("Invalid zero amount"));
+                makeLoanBuyDownFee(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat(DATETIME_PATTERN)
+                        .transactionDate("05 September 2024").locale("en").transactionAmount(0.0).note("Invalid zero amount"));
                 assertTrue(false, "Buy down fee with zero amount should have failed");
             } catch (Exception e) {
                 // Expected: validation should prevent zero amounts
@@ -259,7 +257,7 @@ public class LoanBuyDownFeeTest extends FeignLoanTestBase {
             PostClassificationToIncomeAccountMappings buydownFeeClassificationAccountMappings) {
         // Create a progressive loan product with accrual-based accounting and proper GL mappings
         PostLoanProductsRequest postLoanProductsRequest = new PostLoanProductsRequest()
-                .name(Utils.uniqueRandomStringGenerator("BUY_DOWN_FEE_PROGRESSIVE_", 6)).shortName(Utils.uniqueRandomStringGenerator("", 4))
+                .name(Utils.uniqueRandomStringGenerator("BUY_DOWN_FEE_PROGRESSIVE_", 6)).shortName(Utils.uniqueRandomStringGenerator("", 8))
                 .description("Progressive loan product with buy down fee enabled").includeInBorrowerCycle(false).useBorrowerCycle(false)
                 .currencyCode("USD").digitsAfterDecimal(2).principal(1000.0).minPrincipal(100.0).maxPrincipal(10000.0)
                 .numberOfRepayments(12).minNumberOfRepayments(6).maxNumberOfRepayments(24).repaymentEvery(1)

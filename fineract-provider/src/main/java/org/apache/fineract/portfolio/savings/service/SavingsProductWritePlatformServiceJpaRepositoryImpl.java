@@ -21,6 +21,7 @@ package org.apache.fineract.portfolio.savings.service;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.SAVINGS_PRODUCT_RESOURCE_NAME;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.accountingRuleParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.chargesParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.currencyCodeParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.taxGroupIdParamName;
 
 import jakarta.persistence.PersistenceException;
@@ -46,6 +47,7 @@ import org.apache.fineract.portfolio.charge.domain.Charge;
 import org.apache.fineract.portfolio.savings.DepositAccountType;
 import org.apache.fineract.portfolio.savings.SavingsApiConstants;
 import org.apache.fineract.portfolio.savings.data.SavingsProductDataValidator;
+import org.apache.fineract.portfolio.savings.data.SavingsProductValidator;
 import org.apache.fineract.portfolio.savings.domain.SavingsProduct;
 import org.apache.fineract.portfolio.savings.domain.SavingsProductAssembler;
 import org.apache.fineract.portfolio.savings.domain.SavingsProductRepository;
@@ -74,13 +76,14 @@ public class SavingsProductWritePlatformServiceJpaRepositoryImpl implements Savi
         String param = null;
         Object[] msgArgs;
         Throwable checkEx = realCause == null ? dae : realCause;
-        if (checkEx.getMessage().contains("sp_unq_name")) {
+        if (checkEx.getMessage().contains("sp_unq_name") || checkEx.getMessage().contains("m_savings_product_name_key")) {
             final String name = command.stringValueOfParameterNamed("name");
             msgCode += ".duplicate.name";
             msg = "Savings product with name `" + name + "` already exists";
             param = "name";
             msgArgs = new Object[] { name, dae };
-        } else if (checkEx.getMessage().contains("sp_unq_short_name")) {
+        } else if (checkEx.getMessage().contains("sp_unq_short_name")
+                || checkEx.getMessage().contains("m_savings_product_short_name_key")) {
             final String shortName = command.stringValueOfParameterNamed("shortName");
             msgCode += ".duplicate.short.name";
             msg = "Savings product with short name `" + shortName + "` already exists";
@@ -112,7 +115,7 @@ public class SavingsProductWritePlatformServiceJpaRepositoryImpl implements Savi
             // check if the office specific products are enabled. If yes, then
             // save this savings product against a specific office
             // i.e. this savings product is specific for this office.
-            fineractEntityAccessUtil.checkConfigurationAndAddProductResrictionsForUserOffice(
+            fineractEntityAccessUtil.checkConfigurationAndAddProductRestrictionsForUserOffice(
                     FineractEntityAccessType.OFFICE_ACCESS_TO_SAVINGS_PRODUCTS, product.getId());
 
             return new CommandProcessingResultBuilder() //
@@ -139,6 +142,7 @@ public class SavingsProductWritePlatformServiceJpaRepositoryImpl implements Savi
             this.fromApiJsonDataValidator.validateForUpdate(command.json(), product);
 
             final Map<String, Object> changes = product.update(command);
+            SavingsProductValidator.validateLockinDetails(product);
 
             if (changes.containsKey(chargesParamName)) {
                 final Set<Charge> savingsProductCharges = this.savingsProductAssembler.assembleListOfSavingsProductCharges(command,
@@ -147,6 +151,12 @@ public class SavingsProductWritePlatformServiceJpaRepositoryImpl implements Savi
                 if (!updated) {
                     changes.remove(chargesParamName);
                 }
+            }
+
+            if (changes.containsKey(currencyCodeParamName)) {
+                // A request can change the currency without charges. Thus, the attached charges must also have the new
+                // currency.
+                this.savingsProductAssembler.validateChargesCurrency(product.charges(), product.currency().getCode());
             }
 
             if (changes.containsKey(taxGroupIdParamName)) {

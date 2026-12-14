@@ -401,6 +401,31 @@ public class LoanProductGlobalInitializerStep implements FineractGlobalInitializ
         });
 
         tasks.add(() -> {
+            // LP2 with Down-payment+autopayment + advanced payment allocation + expected tranches (disbursementData)
+            // (LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_EXPECTED_TRANCHES)
+            String nameDownPaymentAutoExpectedTranches = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_EXPECTED_TRANCHES.getName();
+            PostLoanProductsRequest loanProductsRequestDownPaymentAutoExpectedTranches = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2()//
+                    .name(nameDownPaymentAutoExpectedTranches)//
+                    .transactionProcessingStrategyCode(ADVANCED_PAYMENT_ALLOCATION.getValue())//
+                    .loanScheduleType("PROGRESSIVE") //
+                    .multiDisburseLoan(true)//
+                    .disallowExpectedDisbursements(false)//
+                    .maxTrancheCount(10)//
+                    .outstandingLoanBalance(10000.0)//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT")));//
+            PostLoanProductsResponse responseLoanProductsRequestDownPaymentAutoExpectedTranches = createLoanProductIdempotent(
+                    loanProductsRequestDownPaymentAutoExpectedTranches);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_EXPECTED_TRANCHES,
+                    responseLoanProductsRequestDownPaymentAutoExpectedTranches);
+        });
+
+        tasks.add(() -> {
             // LP2 with Down-payment+autopayment + advanced payment allocation, no installmentAmountInMultiplesOf
             // (LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_NO_MULTIPLES_OF)
             final String nameDownPaymentAutoAdvPmtAllocNoMultiplesOf = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_NO_MULTIPLES_OF
@@ -441,6 +466,250 @@ public class LoanProductGlobalInitializerStep implements FineractGlobalInitializ
                     loanProductsRequestDownPaymentAdvPaymentAllocation);
             TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_ADVANCED_PAYMENT_ALLOCATION,
                     responseLoanProductsRequestDownPaymentAdvPaymentAllocation);
+        });
+
+        tasks.add(() -> {
+            // LP2 with Down-payment+autopayment + advanced payment allocation + Fee Refund on MIR/Payout Refund
+            // (LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND)
+            final String nameDownPaymentAutoAdvPaymentAllocationFeeRefund = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefund = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2()//
+                    .name(nameDownPaymentAutoAdvPaymentAllocationFeeRefund)//
+                    .transactionProcessingStrategyCode(ADVANCED_PAYMENT_ALLOCATION.getValue())//
+                    .loanScheduleType("PROGRESSIVE") //
+                    .supportedFeeRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT")));//
+            final PostLoanProductsResponse responseLoanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefund = createLoanProductIdempotent(
+                    loanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefund);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND,
+                    responseLoanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefund);
+        });
+
+        tasks.add(() -> {
+            // LP2 with Down-payment (no auto down payment) + advanced payment allocation + Fee Refund on MIR/Payout
+            // Refund
+            // (LP2_DOWNPAYMENT_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND)
+            final String nameDownPaymentAdvPaymentAllocationFeeRefund = DefaultLoanProduct.LP2_DOWNPAYMENT_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestDownPaymentAdvPaymentAllocationFeeRefund = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2()//
+                    .name(nameDownPaymentAdvPaymentAllocationFeeRefund)//
+                    .enableAutoRepaymentForDownPayment(false)//
+                    .transactionProcessingStrategyCode(ADVANCED_PAYMENT_ALLOCATION.getValue())//
+                    .loanScheduleType("PROGRESSIVE") //
+                    .supportedFeeRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT")));//
+            final PostLoanProductsResponse responseLoanProductsRequestDownPaymentAdvPaymentAllocationFeeRefund = createLoanProductIdempotent(
+                    loanProductsRequestDownPaymentAdvPaymentAllocationFeeRefund);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND,
+                    responseLoanProductsRequestDownPaymentAdvPaymentAllocationFeeRefund);
+        });
+
+        tasks.add(() -> {
+            // LP2 with Down-payment+autopayment + advanced payment allocation + expected tranches + Fee Refund
+            // (LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_EXPECTED_TRANCHES_FEE_REFUND)
+            final String nameExpectedTranchesFeeRefund = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_EXPECTED_TRANCHES_FEE_REFUND
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestExpectedTranchesFeeRefund = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2()//
+                    .name(nameExpectedTranchesFeeRefund)//
+                    .transactionProcessingStrategyCode(ADVANCED_PAYMENT_ALLOCATION.getValue())//
+                    .loanScheduleType("PROGRESSIVE") //
+                    .multiDisburseLoan(true)//
+                    .disallowExpectedDisbursements(false)//
+                    .maxTrancheCount(10)//
+                    .outstandingLoanBalance(10000.0)//
+                    .supportedFeeRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT")));//
+            final PostLoanProductsResponse responseExpectedTranchesFeeRefund = createLoanProductIdempotent(
+                    loanProductsRequestExpectedTranchesFeeRefund);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_EXPECTED_TRANCHES_FEE_REFUND,
+                    responseExpectedTranchesFeeRefund);
+        });
+
+        tasks.add(() -> {
+            // LP2 with Down-payment+autopayment + advanced payment allocation + Fee Refund with its own allocation rule
+            // (LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_FEE_REFUND_ALLOCATION_RULE)
+            final String nameFeeRefundAllocationRule = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_FEE_REFUND_ALLOCATION_RULE
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestFeeRefundAllocationRule = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2()//
+                    .name(nameFeeRefundAllocationRule)//
+                    .transactionProcessingStrategyCode(ADVANCED_PAYMENT_ALLOCATION.getValue())//
+                    .loanScheduleType("PROGRESSIVE") //
+                    .supportedFeeRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("FEE_REFUND", "LAST_INSTALLMENT")));//
+            final PostLoanProductsResponse responseFeeRefundAllocationRule = createLoanProductIdempotent(
+                    loanProductsRequestFeeRefundAllocationRule);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_FEE_REFUND_ALLOCATION_RULE,
+                    responseFeeRefundAllocationRule);
+        });
+
+        tasks.add(() -> {
+            // LP2 with progressive loan schedule + interest EMI + interest recalculation + Down-payment+autopayment +
+            // accelerate-maturity chargeOff behaviour + Fee Refund on MIR/Payout Refund, both to the last installment
+            // (LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_ACCELERATE_MATURITY_FEE_REFUND)
+            final String nameAccelerateMaturityFeeRefund = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_ACCELERATE_MATURITY_FEE_REFUND
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestAccelerateMaturityFeeRefund = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2Emi()//
+                    .name(nameAccelerateMaturityFeeRefund)//
+                    .enableDownPayment(true)//
+                    .disbursedAmountPercentageForDownPayment(new BigDecimal(25))//
+                    .enableAutoRepaymentForDownPayment(true)//
+                    .isInterestRecalculationEnabled(true)//
+                    .preClosureInterestCalculationStrategy(1)//
+                    .rescheduleStrategyMethod(4)//
+                    .interestRecalculationCompoundingMethod(0)//
+                    .recalculationRestFrequencyType(2)//
+                    .recalculationRestFrequencyInterval(1)//
+                    .supportedFeeRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("FEE_REFUND", "LAST_INSTALLMENT")))//
+                    .chargeOffBehaviour(ACCELERATE_MATURITY.value);//
+            final PostLoanProductsResponse responseAccelerateMaturityFeeRefund = createLoanProductIdempotent(
+                    loanProductsRequestAccelerateMaturityFeeRefund);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_ACCELERATE_MATURITY_FEE_REFUND,
+                    responseAccelerateMaturityFeeRefund);
+        });
+
+        tasks.add(() -> {
+            // LP2 with Down-payment+autopayment + advanced payment allocation + Fee Refund on MIR only
+            // (LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND_MIR)
+            final String nameDownPaymentAutoAdvPaymentAllocationFeeRefundMir = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND_MIR
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefundMir = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2()//
+                    .name(nameDownPaymentAutoAdvPaymentAllocationFeeRefundMir)//
+                    .transactionProcessingStrategyCode(ADVANCED_PAYMENT_ALLOCATION.getValue())//
+                    .loanScheduleType("PROGRESSIVE") //
+                    .supportedFeeRefundTypes(List.of("MERCHANT_ISSUED_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT")));//
+            final PostLoanProductsResponse responseLoanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefundMir = createLoanProductIdempotent(
+                    loanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefundMir);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND_MIR,
+                    responseLoanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefundMir);
+        });
+
+        tasks.add(() -> {
+            // LP2 with Down-payment+autopayment + advanced payment allocation + Fee Refund on Payout Refund only
+            // (LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND_PAYOUT)
+            final String nameDownPaymentAutoAdvPaymentAllocationFeeRefundPayout = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND_PAYOUT
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefundPayout = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2()//
+                    .name(nameDownPaymentAutoAdvPaymentAllocationFeeRefundPayout)//
+                    .transactionProcessingStrategyCode(ADVANCED_PAYMENT_ALLOCATION.getValue())//
+                    .loanScheduleType("PROGRESSIVE") //
+                    .supportedFeeRefundTypes(List.of("PAYOUT_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT")));//
+            final PostLoanProductsResponse responseLoanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefundPayout = createLoanProductIdempotent(
+                    loanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefundPayout);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND_PAYOUT,
+                    responseLoanProductsRequestDownPaymentAutoAdvPaymentAllocationFeeRefundPayout);
+        });
+
+        tasks.add(() -> {
+            // LP2 with progressive loan schedule + interest EMI + interest recalculation + Down-payment+autopayment +
+            // Interest Refund and Fee Refund on MIR/Payout Refund
+            // (LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_INTEREST_REFUND_FEE_REFUND)
+            final String nameDownPaymentAutoInterestRefundFeeRefund = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_INTEREST_REFUND_FEE_REFUND
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestDownPaymentAutoInterestRefundFeeRefund = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2Emi()//
+                    .name(nameDownPaymentAutoInterestRefundFeeRefund)//
+                    .enableDownPayment(true)//
+                    .disbursedAmountPercentageForDownPayment(new BigDecimal(25))//
+                    .enableAutoRepaymentForDownPayment(true)//
+                    .isInterestRecalculationEnabled(true)//
+                    .preClosureInterestCalculationStrategy(1)//
+                    .rescheduleStrategyMethod(4)//
+                    .interestRecalculationCompoundingMethod(0)//
+                    .recalculationRestFrequencyType(2)//
+                    .recalculationRestFrequencyInterval(1)//
+                    .supportedInterestRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .supportedFeeRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("INTEREST_REFUND", "NEXT_INSTALLMENT")));//
+            final PostLoanProductsResponse responseLoanProductsRequestDownPaymentAutoInterestRefundFeeRefund = createLoanProductIdempotent(
+                    loanProductsRequestDownPaymentAutoInterestRefundFeeRefund);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_INTEREST_REFUND_FEE_REFUND,
+                    responseLoanProductsRequestDownPaymentAutoInterestRefundFeeRefund);
+        });
+
+        tasks.add(() -> {
+            // LP2 with progressive loan schedule + interest EMI + interest recalculation + Down-payment+autopayment +
+            // Interest Refund and Fee Refund on MIR/Payout Refund + cash based accounting
+            // (LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_INTEREST_REFUND_FEE_REFUND_CASH_ACCOUNTING)
+            final String nameDownPaymentAutoInterestRefundFeeRefundCash = DefaultLoanProduct.LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_INTEREST_REFUND_FEE_REFUND_CASH_ACCOUNTING
+                    .getName();
+            final PostLoanProductsRequest loanProductsRequestDownPaymentAutoInterestRefundFeeRefundCash = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2EmiCashAccounting()//
+                    .name(nameDownPaymentAutoInterestRefundFeeRefundCash)//
+                    .enableDownPayment(true)//
+                    .disbursedAmountPercentageForDownPayment(new BigDecimal(25))//
+                    .enableAutoRepaymentForDownPayment(true)//
+                    .isInterestRecalculationEnabled(true)//
+                    .preClosureInterestCalculationStrategy(1)//
+                    .rescheduleStrategyMethod(4)//
+                    .interestRecalculationCompoundingMethod(0)//
+                    .recalculationRestFrequencyType(2)//
+                    .recalculationRestFrequencyInterval(1)//
+                    .supportedInterestRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .supportedFeeRefundTypes(Arrays.asList("MERCHANT_ISSUED_REFUND", "PAYOUT_REFUND"))//
+                    .paymentAllocation(List.of(//
+                            createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("GOODWILL_CREDIT", "LAST_INSTALLMENT"), //
+                            createPaymentAllocation("MERCHANT_ISSUED_REFUND", "REAMORTIZATION"), //
+                            createPaymentAllocation("PAYOUT_REFUND", "NEXT_INSTALLMENT"), //
+                            createPaymentAllocation("INTEREST_REFUND", "NEXT_INSTALLMENT")));//
+            final PostLoanProductsResponse responseLoanProductsRequestDownPaymentAutoInterestRefundFeeRefundCash = createLoanProductIdempotent(
+                    loanProductsRequestDownPaymentAutoInterestRefundFeeRefundCash);
+            TestContext.INSTANCE.set(
+                    TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_INTEREST_REFUND_FEE_REFUND_CASH_ACCOUNTING,
+                    responseLoanProductsRequestDownPaymentAutoInterestRefundFeeRefundCash);
         });
 
         tasks.add(() -> {
@@ -1032,7 +1301,7 @@ public class LoanProductGlobalInitializerStep implements FineractGlobalInitializ
                     .interestRecalculationCompoundingMethod(0)//
                     .recalculationRestFrequencyType(2)//
                     .recalculationRestFrequencyInterval(1)//
-                    .interestRatePerPeriod((double) 4)//
+                    .interestRatePerPeriod(4.0)//
                     .interestRateFrequencyType(INTEREST_RATE_FREQUENCY_TYPE_WHOLE_TERM)//
                     .paymentAllocation(List.of(//
                             createPaymentAllocation("DEFAULT", "NEXT_INSTALLMENT"), //
@@ -5296,6 +5565,106 @@ public class LoanProductGlobalInitializerStep implements FineractGlobalInitializ
             TestContext.INSTANCE.set(
                     TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_ADV_PYMNT_INT_DAILY_EMI_360_30_INT_RECALC_DAILY_MULTIDISB_AUTO_DOWNPAYMENT_ACCELERATE_MATURITY,
                     responseLoanProductsRequestLP2AdvPmntIntEmi36030IntRecalcDailyMultiDisburseAutoDownpaymentAccelerateMaturity);
+        });
+
+        tasks.add(() -> {
+            // LP1 monthly with actual/actual interest and LAST_DAY_OF_MONTH strategy
+            String name181 = DefaultLoanProduct.LP1_MONTHLY_END_DUE_DATE_CLAMP_CUMULATIVE.getName();
+            PostLoanProductsRequest loanProductsRequestLP1MonthlyEndDueDateClamp = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP1MonthEndDueDateClampActual().name(name181);
+            PostLoanProductsResponse responseLP1MonthlyEndDueDateClamp = createLoanProductIdempotent(
+                    loanProductsRequestLP1MonthlyEndDueDateClamp);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP1_MONTHLY_END_DUE_DATE_CLAMP,
+                    responseLP1MonthlyEndDueDateClamp);
+        });
+
+        tasks.add(() -> {
+            // LP1 monthly with actual/actual interest and FIRST_DAY_OF_NEXT_MONTH strategy
+            String name182 = DefaultLoanProduct.LP1_MONTHLY_END_DUE_DATE_ROLL_CUMULATIVE.getName();
+            PostLoanProductsRequest loanProductsRequestLP1MonthlyEndDueDateRoll = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP1MonthEndDueDateRollActual().name(name182);
+            PostLoanProductsResponse responseLP1MonthlyEndDueDateRoll = createLoanProductIdempotent(
+                    loanProductsRequestLP1MonthlyEndDueDateRoll);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP1_MONTHLY_END_DUE_DATE_ROLL,
+                    responseLP1MonthlyEndDueDateRoll);
+        });
+
+        tasks.add(() -> {
+            // LP1 monthly with 360/30 interest and LAST_DAY_OF_MONTH strategy
+            String name183 = DefaultLoanProduct.LP1_MONTHLY_36030_END_DUE_DATE_CLAMP_CUMULATIVE.getName();
+            PostLoanProductsRequest loanProductsRequestLP1Monthly36030EndDueDateClamp = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP1MonthEndDueDateClamp36030().name(name183);
+            PostLoanProductsResponse responseLP1Monthly36030EndDueDateClamp = createLoanProductIdempotent(
+                    loanProductsRequestLP1Monthly36030EndDueDateClamp);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP1_MONTHLY_36030_END_DUE_DATE_CLAMP,
+                    responseLP1Monthly36030EndDueDateClamp);
+        });
+
+        tasks.add(() -> {
+            // LP1 monthly with 360/30 interest and FIRST_DAY_OF_NEXT_MONTH strategy
+            String name184 = DefaultLoanProduct.LP1_MONTHLY_36030_END_DUE_DATE_ROLL_CUMULATIVE.getName();
+            PostLoanProductsRequest loanProductsRequestLP1Monthly36030EndDueDateRoll = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP1MonthEndDueDateRoll36030().name(name184);
+            PostLoanProductsResponse responseLP1Monthly36030EndDueDateRoll = createLoanProductIdempotent(
+                    loanProductsRequestLP1Monthly36030EndDueDateRoll);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP1_MONTHLY_36030_END_DUE_DATE_ROLL,
+                    responseLP1Monthly36030EndDueDateRoll);
+        });
+
+        tasks.add(() -> {
+            // LP2 monthly with actual/actual interest and LAST_DAY_OF_MONTH strategy
+            String name185 = DefaultLoanProduct.LP2_MONTHLY_END_DUE_DATE_CLAMP.getName();
+            PostLoanProductsRequest loanProductsRequestLP2MonthlyEndDueDateClamp = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2MonthEndDueDateClampActual().name(name185);
+            PostLoanProductsResponse responseLP2MonthlyEndDueDateClamp = createLoanProductIdempotent(
+                    loanProductsRequestLP2MonthlyEndDueDateClamp);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_END_DUE_DATE_CLAMP,
+                    responseLP2MonthlyEndDueDateClamp);
+        });
+
+        tasks.add(() -> {
+            // LP2 monthly with actual/actual interest and FIRST_DAY_OF_NEXT_MONTH strategy
+            String name186 = DefaultLoanProduct.LP2_MONTHLY_END_DUE_DATE_ROLL.getName();
+            PostLoanProductsRequest loanProductsRequestLP2MonthlyEndDueDateRoll = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2MonthEndDueDateRollActual().name(name186);
+            PostLoanProductsResponse responseLP2MonthlyEndDueDateRoll = createLoanProductIdempotent(
+                    loanProductsRequestLP2MonthlyEndDueDateRoll);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_END_DUE_DATE_ROLL,
+                    responseLP2MonthlyEndDueDateRoll);
+        });
+
+        tasks.add(() -> {
+            // LP2 monthly with actual/actual interest, FIRST_DAY_OF_NEXT_MONTH strategy and daily interest
+            // recalculation
+            String name186b = DefaultLoanProduct.LP2_MONTHLY_END_DUE_DATE_ROLL_INT_RECALC.getName();
+            PostLoanProductsRequest loanProductsRequestLP2MonthlyEndDueDateRollIntRecalc = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2MonthEndDueDateRollActualInterestRecalc().name(name186b);
+            PostLoanProductsResponse responseLP2MonthlyEndDueDateRollIntRecalc = createLoanProductIdempotent(
+                    loanProductsRequestLP2MonthlyEndDueDateRollIntRecalc);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_END_DUE_DATE_ROLL_INT_RECALC,
+                    responseLP2MonthlyEndDueDateRollIntRecalc);
+        });
+
+        tasks.add(() -> {
+            // LP2 monthly with 360/30 interest and LAST_DAY_OF_MONTH strategy
+            String name187 = DefaultLoanProduct.LP2_MONTHLY_36030_END_DUE_DATE_CLAMP.getName();
+            PostLoanProductsRequest loanProductsRequestLP2Monthly36030EndDueDateClamp = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2MonthEndDueDateClamp36030().name(name187);
+            PostLoanProductsResponse responseLP2Monthly36030EndDueDateClamp = createLoanProductIdempotent(
+                    loanProductsRequestLP2Monthly36030EndDueDateClamp);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_36030_END_DUE_DATE_CLAMP,
+                    responseLP2Monthly36030EndDueDateClamp);
+        });
+
+        tasks.add(() -> {
+            // LP2 monthly with 360/30 interest and FIRST_DAY_OF_NEXT_MONTH strategy
+            String name188 = DefaultLoanProduct.LP2_MONTHLY_36030_END_DUE_DATE_ROLL.getName();
+            PostLoanProductsRequest loanProductsRequestLP2Monthly36030EndDueDateRoll = loanProductsRequestFactory
+                    .defaultLoanProductsRequestLP2MonthEndDueDateRoll36030().name(name188);
+            PostLoanProductsResponse responseLP2Monthly36030EndDueDateRoll = createLoanProductIdempotent(
+                    loanProductsRequestLP2Monthly36030EndDueDateRoll);
+            TestContext.INSTANCE.set(TestContextKey.DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_36030_END_DUE_DATE_ROLL,
+                    responseLP2Monthly36030EndDueDateRoll);
         });
 
         tasks.add(() -> {

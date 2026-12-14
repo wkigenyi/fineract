@@ -20,9 +20,12 @@ package org.apache.fineract.portfolio.delinquency.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
@@ -72,21 +75,23 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class DelinquencyReadPlatformServiceImpl implements DelinquencyReadPlatformService {
 
-    private final DelinquencyRangeRepository repositoryRange;
-    private final DelinquencyBucketRepository repositoryBucket;
-    private final DelinquencyMinimumPaymentPeriodAndRuleRepository minimumPaymentPeriodAndRuleRepository;
-    private final LoanDelinquencyTagHistoryRepository repositoryLoanDelinquencyTagHistory;
-    private final DelinquencyRangeMapper mapperRange;
-    private final DelinquencyBucketMapper mapperBucket;
-    private final LoanDelinquencyTagMapper mapperLoanDelinquencyTagHistory;
-    private final LoanRepository loanRepository;
-    private final LoanDelinquencyDomainService loanDelinquencyDomainService;
-    private final LoanInstallmentDelinquencyTagRepository repositoryLoanInstallmentDelinquencyTag;
-    private final LoanDelinquencyActionRepository loanDelinquencyActionRepository;
-    private final DelinquencyEffectivePauseHelper delinquencyEffectivePauseHelper;
-    private final ConfigurationDomainService configurationDomainService;
-    private final LoanTransactionRepository loanTransactionRepository;
-    private final PossibleNextRepaymentCalculationServiceDiscovery possibleNextRepaymentCalculationServiceDiscovery;
+    private static final int CURRENT_TAG_BATCH_SIZE = 1000;
+
+    protected final DelinquencyRangeRepository repositoryRange;
+    protected final DelinquencyBucketRepository repositoryBucket;
+    protected final DelinquencyMinimumPaymentPeriodAndRuleRepository minimumPaymentPeriodAndRuleRepository;
+    protected final LoanDelinquencyTagHistoryRepository repositoryLoanDelinquencyTagHistory;
+    protected final DelinquencyRangeMapper mapperRange;
+    protected final DelinquencyBucketMapper mapperBucket;
+    protected final LoanDelinquencyTagMapper mapperLoanDelinquencyTagHistory;
+    protected final LoanRepository loanRepository;
+    protected final LoanDelinquencyDomainService loanDelinquencyDomainService;
+    protected final LoanInstallmentDelinquencyTagRepository repositoryLoanInstallmentDelinquencyTag;
+    protected final LoanDelinquencyActionRepository loanDelinquencyActionRepository;
+    protected final DelinquencyEffectivePauseHelper delinquencyEffectivePauseHelper;
+    protected final ConfigurationDomainService configurationDomainService;
+    protected final LoanTransactionRepository loanTransactionRepository;
+    protected final PossibleNextRepaymentCalculationServiceDiscovery possibleNextRepaymentCalculationServiceDiscovery;
 
     @Override
     public List<DelinquencyRangeData> retrieveAllDelinquencyRanges() {
@@ -142,6 +147,22 @@ public class DelinquencyReadPlatformServiceImpl implements DelinquencyReadPlatfo
                 .findByLoanAndLiftedOnDateIsNull(loan);
         return optLoanDelinquencyTag.map(loanDelinquencyTagHistory -> mapperRange.map(loanDelinquencyTagHistory.getDelinquencyRange()))
                 .orElse(null);
+    }
+
+    @Override
+    public Map<Long, DelinquencyRangeData> retrieveCurrentDelinquencyTags(final Collection<Long> loanIds) {
+        final Map<Long, DelinquencyRangeData> tags = new HashMap<>();
+        if (loanIds == null || loanIds.isEmpty()) {
+            return tags;
+        }
+        final List<Long> ids = new ArrayList<>(loanIds);
+        for (int from = 0; from < ids.size(); from += CURRENT_TAG_BATCH_SIZE) {
+            final List<Long> batch = ids.subList(from, Math.min(from + CURRENT_TAG_BATCH_SIZE, ids.size()));
+            for (final Object[] row : this.repositoryLoanDelinquencyTagHistory.findOpenDelinquencyRangesByLoanIds(batch)) {
+                tags.putIfAbsent((Long) row[0], mapperRange.map((DelinquencyRange) row[1]));
+            }
+        }
+        return tags;
     }
 
     @Override

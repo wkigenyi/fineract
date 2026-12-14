@@ -320,7 +320,7 @@ public class WorkingCapitalLoanProductDataValidator {
             final String shortName = this.fromApiJsonHelper.extractStringNamed(WorkingCapitalLoanProductConstants.shortNameParamName,
                     element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.shortNameParamName).value(shortName).notBlank()
-                    .notExceedingLengthOf(4);
+                    .notExceedingLengthOf(8);
         }
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.descriptionParamName, element)) {
@@ -333,7 +333,7 @@ public class WorkingCapitalLoanProductDataValidator {
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.fundIdParamName, element)) {
             final Long fundId = this.fromApiJsonHelper.extractLongNamed(WorkingCapitalLoanProductConstants.fundIdParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.fundIdParamName).value(fundId).ignoreIfNull()
-                    .integerGreaterThanZero();
+                    .longGreaterThanZero();
         }
 
         return name;
@@ -393,7 +393,7 @@ public class WorkingCapitalLoanProductDataValidator {
             baseDataValidator
                     .reset().parameter(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName).value(this.fromApiJsonHelper
                             .extractLongNamed(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName, element))
-                    .ignoreIfNull().integerGreaterThanZero();
+                    .ignoreIfNull().longGreaterThanZero();
         }
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachIdParamName, element)) {
@@ -474,8 +474,8 @@ public class WorkingCapitalLoanProductDataValidator {
     private BigDecimal validateTermFields(final JsonElement element, final DataValidatorBuilder baseDataValidator, final boolean required) {
         final BigDecimal principal;
         if (required || this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.principalParamName, element)) {
-            principal = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanProductConstants.principalParamName, element,
-                    new HashSet<>());
+            principal = this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.principalParamName,
+                    element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.principalParamName).value(principal).notNull()
                     .positiveAmount();
         } else {
@@ -484,7 +484,7 @@ public class WorkingCapitalLoanProductDataValidator {
 
         if (required || this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.periodPaymentRateParamName, element)) {
             final BigDecimal periodPaymentRateParamName = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanProductConstants.periodPaymentRateParamName, element, new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.periodPaymentRateParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.periodPaymentRateParamName)
                     .value(periodPaymentRateParamName).ignoreIfNull().zeroOrPositiveAmount();
         }
@@ -513,8 +513,8 @@ public class WorkingCapitalLoanProductDataValidator {
         }
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.discountParamName, element)) {
-            final BigDecimal discount = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanProductConstants.discountParamName,
-                    element, new HashSet<>());
+            final BigDecimal discount = this.fromApiJsonHelper
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.discountParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.discountParamName).value(discount).ignoreIfNull()
                     .zeroOrPositiveAmount();
         }
@@ -659,62 +659,62 @@ public class WorkingCapitalLoanProductDataValidator {
                 final Long fundSourceAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.fundSourceAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.fundSourceAccountIdParamName)
-                        .value(fundSourceAccountId).notNull().integerGreaterThanZero();
+                        .value(fundSourceAccountId).notNull().longGreaterThanZero();
 
                 final Long loanPortfolioAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.loanPortfolioAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.loanPortfolioAccountIdParamName)
-                        .value(loanPortfolioAccountId).notNull().integerGreaterThanZero();
+                        .value(loanPortfolioAccountId).notNull().longGreaterThanZero();
 
                 final Long transfersInSuspenseAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.transfersInSuspenseAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.transfersInSuspenseAccountIdParamName)
-                        .value(transfersInSuspenseAccountId).notNull().integerGreaterThanZero();
+                        .value(transfersInSuspenseAccountId).notNull().longGreaterThanZero();
 
                 final Long deferredIncomeLiabilityAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.deferredIncomeLiabilityAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.deferredIncomeLiabilityAccountIdParamName)
-                        .value(deferredIncomeLiabilityAccountId).notNull().integerGreaterThanZero();
+                        .value(deferredIncomeLiabilityAccountId).notNull().longGreaterThanZero();
 
                 final Long incomeFromDiscountFeeAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.incomeFromDiscountFeeAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.incomeFromDiscountFeeAccountIdParamName)
-                        .value(incomeFromDiscountFeeAccountId).notNull().integerGreaterThanZero();
+                        .value(incomeFromDiscountFeeAccountId).notNull().longGreaterThanZero();
 
                 final Long receivableFeeAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.receivableFeeAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.receivableFeeAccountIdParamName)
-                        .value(receivableFeeAccountId).notNull().integerGreaterThanZero();
+                        .value(receivableFeeAccountId).notNull().longGreaterThanZero();
 
                 final Long receivablePenaltyAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.receivablePenaltyAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.receivablePenaltyAccountIdParamName)
-                        .value(receivablePenaltyAccountId).notNull().integerGreaterThanZero();
+                        .value(receivablePenaltyAccountId).notNull().longGreaterThanZero();
 
                 final Long incomeFromFeeAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.incomeFromFeeAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.incomeFromFeeAccountIdParamName)
-                        .value(incomeFromFeeAccountId).notNull().integerGreaterThanZero();
+                        .value(incomeFromFeeAccountId).notNull().longGreaterThanZero();
 
                 final Long incomeFromPenaltyAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.incomeFromPenaltyAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.incomeFromPenaltyAccountIdParamName)
-                        .value(incomeFromPenaltyAccountId).notNull().integerGreaterThanZero();
+                        .value(incomeFromPenaltyAccountId).notNull().longGreaterThanZero();
 
                 final Long incomeFromRecoveryAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.incomeFromRecoveryAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.incomeFromRecoveryAccountIdParamName)
-                        .value(incomeFromRecoveryAccountId).notNull().integerGreaterThanZero();
+                        .value(incomeFromRecoveryAccountId).notNull().longGreaterThanZero();
 
                 final Long writeOffAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.writeOffAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.writeOffAccountIdParamName).value(writeOffAccountId)
-                        .notNull().integerGreaterThanZero();
+                        .notNull().longGreaterThanZero();
 
                 final Long overpaymentLiabilityAccountId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.overpaymentLiabilityAccountIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.overpaymentLiabilityAccountIdParamName)
-                        .value(overpaymentLiabilityAccountId).notNull().integerGreaterThanZero();
+                        .value(overpaymentLiabilityAccountId).notNull().longGreaterThanZero();
             }
         }
     }
@@ -861,7 +861,7 @@ public class WorkingCapitalLoanProductDataValidator {
 
     private BigDecimal extractBigDecimalIfPresent(final JsonElement element, final String paramName) {
         return this.fromApiJsonHelper.parameterExists(paramName, element)
-                ? this.fromApiJsonHelper.extractBigDecimalNamed(paramName, element, new HashSet<>())
+                ? this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(paramName, element)
                 : null;
     }
 
@@ -871,7 +871,7 @@ public class WorkingCapitalLoanProductDataValidator {
      */
     private BigDecimal effectiveBigDecimal(final JsonElement element, final String paramName, final BigDecimal persisted) {
         if (this.fromApiJsonHelper.parameterExists(paramName, element)) {
-            return this.fromApiJsonHelper.extractBigDecimalNamed(paramName, element, new HashSet<>());
+            return this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(paramName, element);
         }
         return persisted;
     }

@@ -67,6 +67,7 @@ import org.apache.fineract.test.data.TransactionType;
 import org.apache.fineract.test.data.workingcapitalproduct.DefaultWorkingCapitalLoanProduct;
 import org.apache.fineract.test.data.workingcapitalproduct.WorkingCapitalLoanProductResolver;
 import org.apache.fineract.test.factory.WorkingCapitalLoanRequestFactory;
+import org.apache.fineract.test.helper.PageReader;
 import org.apache.fineract.test.helper.Utils;
 import org.apache.fineract.test.stepdef.AbstractStepDef;
 import org.apache.fineract.test.support.TestContextKey;
@@ -123,7 +124,7 @@ public class WorkingCapitalBatchApiStepDef extends AbstractStepDef {
     private void batchApiCreateWCLoanInternal(DataTable table, String externalId) throws IOException {
         final List<String> loanData = table.asLists().get(1);
         final Long clientId = extractClientId();
-        final Long productId = workingCapitalLoanProductResolver.resolve(DefaultWorkingCapitalLoanProduct.valueOf(loanData.get(0)));
+        final Long productId = workingCapitalLoanAccountStepDef.resolveLoanProductId(loanData.get(0));
 
         final PostWorkingCapitalLoansRequest request = workingCapitalLoanRequestFactory.defaultWorkingCapitalLoansRequest(clientId)
                 .productId(productId).submittedOnDate(loanData.get(1)).expectedDisbursementDate(loanData.get(2))
@@ -299,7 +300,7 @@ public class WorkingCapitalBatchApiStepDef extends AbstractStepDef {
         final String expectedCode = "loanTransactionType." + resolvedType.getValue();
         final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.ENGLISH);
         final List<GetWorkingCapitalLoanTransactionIdResponse> transactions = ok(
-                () -> fineractFeignClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId)).getContent();
+                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractFeignClient, loanId)).getContent();
         final int nthItem = Integer.parseInt(nthItemStr) - 1;
         final GetWorkingCapitalLoanTransactionIdResponse target = transactions.stream().filter(t -> {
             if (t.getType() == null || !expectedCode.equals(t.getType().getCode())) {
@@ -326,8 +327,7 @@ public class WorkingCapitalBatchApiStepDef extends AbstractStepDef {
 
     private String retrieveActiveDiscountFeeExternalId() {
         final List<GetWorkingCapitalLoanTransactionIdResponse> transactions = ok(
-                () -> fineractFeignClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(getCreatedWCLoanId()))
-                .getContent();
+                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractFeignClient, getCreatedWCLoanId())).getContent();
         final String expectedCode = "loanTransactionType." + TransactionType.DISCOUNT_FEE.getValue();
         return transactions.stream()
                 .filter(transaction -> transaction.getType() != null && expectedCode.equals(transaction.getType().getCode()))
@@ -989,6 +989,15 @@ public class WorkingCapitalBatchApiStepDef extends AbstractStepDef {
 
         GetWorkingCapitalLoansLoanIdResponse response = parseBatchResponse(ok, new TypeReference<>() {});
         workingCapitalLoanAccountStepDef.validateWorkingCapitalLoanDetailFieldValuesResponse(table, response);
+    }
+
+    @Then("Working capital loan details has the client office of the last created office via batch api")
+    public void verifyClientOfficeOfLastCreatedOffice() {
+        Long loanId = workingCapitalDelinquencyStepDef.extractLoanId();
+        List<BatchResponse> ok = handleBatchRequestByUrlForGetApi(WCL_BASE_URL + "/" + loanId);
+
+        GetWorkingCapitalLoansLoanIdResponse response = parseBatchResponse(ok, new TypeReference<>() {});
+        workingCapitalLoanAccountStepDef.verifyClientOfficeOfLastCreatedOffice(response);
     }
 
     private <T> T parseBatchResponse(List<BatchResponse> ok, TypeReference<T> typeReference) {

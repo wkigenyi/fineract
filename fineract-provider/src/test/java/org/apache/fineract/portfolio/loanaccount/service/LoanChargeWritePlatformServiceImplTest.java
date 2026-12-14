@@ -40,8 +40,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Stream;
-import org.apache.fineract.accounting.journalentry.data.AccountingBridgeDataDTO;
-import org.apache.fineract.accounting.journalentry.service.JournalEntryWritePlatformService;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
@@ -67,7 +65,6 @@ import org.apache.fineract.portfolio.loanaccount.domain.LoanRepaymentScheduleIns
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransaction;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionRepository;
-import org.apache.fineract.portfolio.loanaccount.domain.SingleLoanChargeRepaymentScheduleProcessingWrapper;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.data.OverdueLoanScheduleData;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleType;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanChargeApiJsonValidator;
@@ -82,7 +79,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -101,7 +97,6 @@ class LoanChargeWritePlatformServiceImplTest {
     private static final LocalDate BUSINESS_DATE_BEFORE = LocalDate.of(2024, 2, 14);
     private static final String CURRENCY_CODE = "USD";
 
-    @InjectMocks
     private LoanChargeWritePlatformServiceImpl loanChargeWritePlatformService;
 
     @Mock
@@ -153,13 +148,7 @@ class LoanChargeWritePlatformServiceImplTest {
     private MonetaryCurrency monetaryCurrency;
 
     @Mock
-    private JournalEntryWritePlatformService journalEntryWritePlatformService;
-
-    @Mock
     private LoanChargeValidator loanChargeValidator;
-
-    @Mock
-    private LoanAccrualTransactionBusinessEventService loanAccrualTransactionBusinessEventService;
 
     @Mock
     private ReprocessLoanTransactionsService reprocessLoanTransactionsService;
@@ -172,9 +161,6 @@ class LoanChargeWritePlatformServiceImplTest {
 
     @Mock
     private ChargeCalculationType chargeCalculationType;
-
-    @Mock
-    private SingleLoanChargeRepaymentScheduleProcessingWrapper wrapper;
 
     @Mock
     private LoanLifecycleStateMachine loanLifecycleStateMachine;
@@ -202,7 +188,31 @@ class LoanChargeWritePlatformServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        when(loanAssembler.assembleFrom(LOAN_ID)).thenReturn(loan);
+        // build the real services around the mocks, as @InjectMocks did for the single class before the split
+        final LoanChargeWriteHelper loanChargeWriteHelper = new LoanChargeWriteHelper(loanChargeRepository, loanUtilService, null,
+                configurationDomainService, loanAccrualsProcessingService, loanChargeValidator, loanScheduleService,
+                reprocessLoanTransactionsService, loanAccountService, loanChargeService,
+                mock(LoanDeferredChargeWritePlatformService.class));
+        loanChargeWritePlatformService = new LoanChargeWritePlatformServiceImpl(
+                new LoanChargeAddUpdateWritePlatformService(loanChargeApiJsonValidator, loanAssembler, chargeRepository,
+                        businessEventNotifierService, loanTransactionRepository, null, loanAccountDomainService, null, loanUtilService,
+                        loanLifecycleStateMachine, externalIdFactory, loanChargeAssembler, loanAccrualsProcessingService,
+                        loanChargeValidator, loanScheduleService, reprocessLoanTransactionsService, loanChargeService,
+                        loanChargeWriteHelper),
+                new LoanChargeWaiverWritePlatformService(loanChargeApiJsonValidator, loanAssembler, businessEventNotifierService,
+                        loanTransactionRepository, null, loanAccountDomainService, loanUtilService, loanChargeReadPlatformService,
+                        loanLifecycleStateMachine, externalIdFactory, loanAccrualsProcessingService, loanChargeValidator,
+                        loanScheduleService, reprocessLoanTransactionsService, journalEntryPoster, loanChargeWriteHelper),
+                new LoanChargePaymentWritePlatformService(loanChargeApiJsonValidator, loanAssembler, businessEventNotifierService, null,
+                        loanAccountDomainService, null, loanUtilService, loanLifecycleStateMachine, null, fromApiJsonHelper,
+                        externalIdFactory, null, null, null, null, loanChargeValidator, loanScheduleService,
+                        reprocessLoanTransactionsService, loanAccountService, journalEntryPoster, loanChargeWriteHelper),
+                new LoanOverdueChargeWritePlatformService(loanAssembler, chargeRepository, businessEventNotifierService, null,
+                        loanAccountDomainService, loanChargeRepository, null, loanUtilService, loanChargeReadPlatformService,
+                        fromApiJsonHelper, configurationDomainService, loanChargeAssembler, loanAccrualsProcessingService,
+                        loanScheduleService, reprocessLoanTransactionsService, loanAccountService, null, loanChargeWriteHelper));
+
+        when(loanAssembler.assembleFromInUserScope(LOAN_ID)).thenReturn(loan);
         when(chargeRepository.findOneWithNotFoundDetection(anyLong())).thenReturn(chargeDefinition);
         when(chargeDefinition.getChargeTimeType()).thenReturn(SPECIFIED_DUE_DATE);
         when(chargeDefinition.getCurrencyCode()).thenReturn(CURRENCY_CODE);
@@ -235,7 +245,6 @@ class LoanChargeWritePlatformServiceImplTest {
         when(loan.isCashBasedAccountingEnabledOnLoanProduct()).thenReturn(false);
         when(loan.isUpfrontAccrualAccountingEnabledOnLoanProduct()).thenReturn(false);
 
-        doNothing().when(journalEntryWritePlatformService).createJournalEntriesForLoan(any(AccountingBridgeDataDTO.class));
         doNothing().when(loanChargeService).addLoanCharge(any(Loan.class), any(LoanCharge.class));
     }
 
@@ -320,6 +329,8 @@ class LoanChargeWritePlatformServiceImplTest {
     @Test
     @DisplayName("Applying an overdue penalty hands the applied penalty to real-time accrual after the loan is reprocessed")
     void shouldHandAppliedOverduePenaltiesToRealTimeAccrualAfterReprocessing() {
+        // the overdue charge job loads the loan without the user's office scope
+        when(loanAssembler.assembleFrom(LOAN_ID)).thenReturn(loan);
         LocalDate overdueDueDate = LocalDate.of(2024, 1, 15);
         LoanProduct loanProduct = mock(LoanProduct.class);
         when(loan.getLoanProduct()).thenReturn(loanProduct);

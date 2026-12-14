@@ -146,6 +146,7 @@ public class AccrualWithDeferredRevenueAmortizationAccountingProcessorForWorking
             case LoanTransactionType.PAYOUT_REFUND ->
                 payoutRefundPostings(loan, txn, principalPortion, feesPortion, penaltiesPortion, overpaymentPortion, isChargedOff);
             case LoanTransactionType.CREDIT_BALANCE_REFUND -> creditBalanceRefundPostings(txn, principalPortion, overpaymentPortion);
+            case LoanTransactionType.CHARGEBACK -> chargebackPostings(loan, txn, principalPortion, overpaymentPortion, isChargedOff);
             case LoanTransactionType.CHARGE_ADJUSTMENT ->
                 chargeAdjustmentPostings(txn, principalPortion, feesPortion, penaltiesPortion, overpaymentPortion, isChargedOff);
             case LoanTransactionType.ACCRUAL -> chargeAccrualPostings(feesPortion, penaltiesPortion);
@@ -381,6 +382,20 @@ public class AccrualWithDeferredRevenueAmortizationAccountingProcessorForWorking
                 LedgerPosting.credit(CashAccountsForLoan.FUND_SOURCE, txn.getTransactionAmount()));
     }
 
+    /**
+     * Books a chargeback from its allocation's split: the whole amount goes back out of the fund source, the
+     * overpayment portion uses up overpayment and the principal portion is principal owed again. On a charged-off loan
+     * the portfolio is already written off, so the principal is expensed to the charge-off (or fraud) expense account
+     * instead.
+     */
+    private List<LedgerPosting> chargebackPostings(final WorkingCapitalLoan loan, final WorkingCapitalLoanTransaction txn,
+            final BigDecimal principalPortion, final BigDecimal overpaymentPortion, final boolean isChargedOff) {
+        final CashAccountsForLoan principalAccount = isChargedOff ? chargeOffExpenseAccount(loan) : CashAccountsForLoan.LOAN_PORTFOLIO;
+        return List.of(LedgerPosting.debit(CashAccountsForLoan.OVERPAYMENT, overpaymentPortion),
+                LedgerPosting.debit(principalAccount, principalPortion),
+                LedgerPosting.credit(CashAccountsForLoan.FUND_SOURCE, txn.getTransactionAmount()));
+    }
+
     @Override
     public void restateJournalEntries(final WorkingCapitalLoan loan, final WorkingCapitalLoanTransaction txn,
             final WorkingCapitalLoanTransactionAllocation allocation, final boolean isChargedOff) {
@@ -427,7 +442,7 @@ public class AccrualWithDeferredRevenueAmortizationAccountingProcessorForWorking
     private JournalEntry createMirrorEntry(final JournalEntry journalEntry, final String transactionId, final LocalDate transactionDate) {
         final JournalEntryType reversalType = journalEntry.isDebitEntry() ? JournalEntryType.CREDIT : JournalEntryType.DEBIT;
         return JournalEntry.createNew(journalEntry.getOffice(), journalEntry.getPaymentDetail(), journalEntry.getGlAccount(),
-                journalEntry.getCurrencyCode(), transactionId, Boolean.FALSE, transactionDate, reversalType, journalEntry.getAmount(),
+                journalEntry.getCurrencyCode(), transactionId, false, transactionDate, reversalType, journalEntry.getAmount(),
                 journalEntry.getDescription(), journalEntry.getEntityType(), journalEntry.getEntityId(), journalEntry.getReferenceNumber(),
                 journalEntry.getLoanTransactionId(), journalEntry.getSavingsTransactionId(), journalEntry.getClientTransactionId(),
                 journalEntry.getShareTransactionId());

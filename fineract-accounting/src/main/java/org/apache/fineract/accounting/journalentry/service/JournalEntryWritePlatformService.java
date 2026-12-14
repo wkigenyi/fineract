@@ -19,13 +19,14 @@
 package org.apache.fineract.accounting.journalentry.service;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.apache.fineract.accounting.journalentry.data.AccountingBridgeDataDTO;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
+import org.apache.fineract.portfolio.client.contract.ClientJournalEntryWriteService;
 
-public interface JournalEntryWritePlatformService {
+public interface JournalEntryWritePlatformService extends ClientJournalEntryWriteService {
 
     CommandProcessingResult createJournalEntry(JsonCommand command);
 
@@ -35,15 +36,13 @@ public interface JournalEntryWritePlatformService {
 
     void createJournalEntriesForSavings(Map<String, Object> accountingBridgeData);
 
-    void createJournalEntriesForClientTransactions(Map<String, Object> accountingBridgeData);
-
     CommandProcessingResult defineOpeningBalance(JsonCommand command);
 
     void createJournalEntryForReversedLoanTransaction(LocalDate transactionDate, String loanTransactionId, Long officeId);
 
     void createJournalEntriesForShares(Map<String, Object> accountingBridgeData);
 
-    void revertShareAccountJournalEntries(ArrayList<Long> transactionId, LocalDate transactionDate);
+    void revertShareAccountJournalEntries(List<Long> transactionId, LocalDate transactionDate);
 
     void createJournalEntriesForLoanTransaction(AccountingBridgeDataDTO accountingBridgeDataDTO, boolean isLoanToLoanTransfer);
 }

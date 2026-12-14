@@ -208,7 +208,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         }
 
         matcher.appendTail(preparedSql);
-        return new PreparedQuery(this.genericDataService.wrapSQL(preparedSql.toString()), paramValues);
+        return new PreparedQuery(preparedSql.toString(), paramValues);
     }
 
     /**
@@ -483,7 +483,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         Boolean useReport = null;
         String reportSql = null;
 
-        Long prevReportId = (long) -1234;
+        Long prevReportId = -1234L;
         Boolean firstReport = true;
         for (final ReportParameterJoinData rpJoin : rpJoins) {
 
@@ -544,7 +544,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
 
     private static final class ReportParameterJoinMapper implements RowMapper<ReportParameterJoinData> {
 
-        public String schema(final Long reportId) {
+        private String schema(final Long reportId) {
 
             String sql = "select r.id as reportId, r.report_name as reportName, r.report_type as reportType, "
                     + " r.report_subtype as reportSubType, r.report_category as reportCategory, r.description, r.core_report as coreReport, r.use_report as useReport, "
@@ -605,7 +605,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
 
     private static final class ReportParameterMapper implements RowMapper<ReportParameterData> {
 
-        public String schema() {
+        private String schema() {
             return "select p.id as id, p.parameter_name as parameterName from stretchy_parameter p where coalesce(p.special,'') != 'Y' order by p.id";
         }
 

@@ -20,8 +20,8 @@ package org.apache.fineract.infrastructure.jobs.service;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.LocalDate;
-import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
@@ -44,10 +44,11 @@ import org.springframework.stereotype.Component;
 public class JobSchedulerServiceImpl implements ApplicationListener<ContextRefreshedEvent> {
 
     private final FineractProperties fineractProperties;
-    private final SchedularWritePlatformService schedularWritePlatformService;
+    private final SchedulerWritePlatformService schedulerWritePlatformService;
     private final TenantDetailsService tenantDetailsService;
     private final JobRegisterService jobRegisterService;
     private final BusinessDateReadPlatformService businessDateReadPlatformService;
+    private final ScheduledJobReadService scheduledJobReadService;
 
     @Override
     @SuppressFBWarnings("SLF4J_SIGN_ONLY_FORMAT")
@@ -60,16 +61,15 @@ public class JobSchedulerServiceImpl implements ApplicationListener<ContextRefre
         final List<FineractPlatformTenant> allTenants = tenantDetailsService.findAllTenants();
         for (final FineractPlatformTenant tenant : allTenants) {
             ThreadLocalContextUtil.setTenant(tenant);
-            HashMap<BusinessDateType, LocalDate> businessDates = businessDateReadPlatformService.getBusinessDates();
+            Map<BusinessDateType, LocalDate> businessDates = businessDateReadPlatformService.getBusinessDates();
             ThreadLocalContextUtil.setActionContext(ActionContext.DEFAULT);
             ThreadLocalContextUtil.setBusinessDates(businessDates);
-            final SchedulerDetail schedulerDetail = schedularWritePlatformService.retriveSchedulerDetail();
+            final SchedulerDetail schedulerDetail = scheduledJobReadService.retrieveSchedulerDetail();
             if (fineractProperties.getJob().isResetSchedulerOnBootupEnabled() && schedulerDetail.isResetSchedulerOnBootup()) {
                 schedulerDetail.setSuspended(false);
-                schedularWritePlatformService.updateSchedulerDetail(schedulerDetail);
+                schedulerWritePlatformService.updateSchedulerDetail(schedulerDetail);
             }
-            final List<ScheduledJobDetail> scheduledJobDetails = schedularWritePlatformService
-                    .retrieveAllJobs(fineractProperties.getNodeId());
+            final List<ScheduledJobDetail> scheduledJobDetails = scheduledJobReadService.retrieveAllJobs(fineractProperties.getNodeId());
             for (final ScheduledJobDetail jobDetails : scheduledJobDetails) {
                 try {
                     jobRegisterService.scheduleJob(jobDetails);
@@ -77,7 +77,7 @@ public class JobSchedulerServiceImpl implements ApplicationListener<ContextRefre
                     log.warn("{}", e.getMessage());
                 }
                 jobDetails.setTriggerMisfired(false);
-                schedularWritePlatformService.saveOrUpdate(jobDetails);
+                schedulerWritePlatformService.saveOrUpdate(jobDetails);
             }
             ThreadLocalContextUtil.reset();
         }

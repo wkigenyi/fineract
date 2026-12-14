@@ -18,32 +18,22 @@
  */
 package org.apache.fineract.integrationtests.common.loans;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
 import java.util.List;
-import org.apache.fineract.client.models.GetLoansLoanIdResponse;
-import org.apache.fineract.client.models.GetLoansLoanIdTransactionsTemplateResponse;
-import org.apache.fineract.client.models.PostLoansLoanIdRequest;
-import org.apache.fineract.client.models.PostLoansLoanIdTransactionsRequest;
-import org.apache.fineract.client.models.PutLoansApprovedAmountRequest;
-import org.apache.fineract.client.util.Calls;
-import org.apache.fineract.infrastructure.core.service.MathUtil;
-import org.apache.fineract.integrationtests.common.BusinessDateHelper;
-import org.apache.fineract.integrationtests.common.FineractClientHelper;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.fineract.client.feign.FineractFeignClient;
+import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.ParallelExecutionHelper;
-import org.apache.fineract.integrationtests.common.Utils;
+import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 
+@Slf4j
 public class LoanTestLifecycleExtension implements AfterEachCallback, BeforeEachCallback {
 
-    private LoanTransactionHelper loanTransactionHelper;
-    public static final String DATE_FORMAT = "dd MMMM yyyy";
-    private final DateTimeFormatter dateFormatter = new DateTimeFormatterBuilder().appendPattern(DATE_FORMAT).toFormatter();
+    private final FineractFeignClient fineractClient = FineractFeignClientHelper.getFineractFeignClient();
 
     @Override
     public void afterEach(ExtensionContext context) {
@@ -56,61 +46,26 @@ public class LoanTestLifecycleExtension implements AfterEachCallback, BeforeEach
     }
 
     private void closeOpenLoans() {
-        LocalDate cleanupDate = determineCleanupDate();
-        BusinessDateHelper.runAt(DateTimeFormatter.ofPattern(DATE_FORMAT).format(cleanupDate), () -> {
-            this.loanTransactionHelper = new LoanTransactionHelper(null, null);
-
-            List<Long> loanIds = LoanTransactionHelper.getLoanIdsByStatusId(300);
-            ParallelExecutionHelper.runInParallel(loanIds, loanId -> closeActiveLoan(loanId, cleanupDate));
-            loanIds = LoanTransactionHelper.getLoanIdsByStatusId(200);
-            ParallelExecutionHelper.runInParallel(loanIds,
-                    loanId -> loanTransactionHelper.undoApprovalForLoan(loanId, new PostLoansLoanIdRequest()));
-            loanIds = LoanTransactionHelper.getLoanIdsByStatusId(100);
-            ParallelExecutionHelper.runInParallel(loanIds, this::rejectSubmittedLoan);
-            loanIds = LoanTransactionHelper.getLoanIdsByStatusId(300);
-            assertEquals(0, loanIds.size());
-        });
+        // The COB partition query counts submitted, approved and active loans. Move all of them to a final status.
+        updateLoanStatuses(LoanStatus.ACTIVE, LoanStatus.CLOSED_OBLIGATIONS_MET);
+        updateLoanStatuses(LoanStatus.APPROVED, LoanStatus.REJECTED);
+        updateLoanStatuses(LoanStatus.SUBMITTED_AND_PENDING_APPROVAL, LoanStatus.REJECTED);
     }
 
-    private void closeActiveLoan(Long loanId, LocalDate cleanupDate) {
-        GetLoansLoanIdResponse loanResponse = Calls
-                .ok(FineractClientHelper.getFineractClient().loans.retrieveOneLoan(loanId, null, "all", null, null));
-        if (MathUtil.isLessThan(loanResponse.getApprovedPrincipal(), loanResponse.getProposedPrincipal())) {
-            PutLoansApprovedAmountRequest request = new PutLoansApprovedAmountRequest().amount(loanResponse.getProposedPrincipal())
-                    .locale("en");
-            Calls.ok(FineractClientHelper.getFineractClient().loans.updateApprovedAmountLoan(loanId, request));
-        }
-        loanResponse.getDisbursementDetails().forEach(disbursementDetail -> {
-            if (disbursementDetail.getActualDisbursementDate() == null) {
-                loanTransactionHelper.disburseLoan(loanId,
-                        new PostLoansLoanIdRequest()
-                                .actualDisbursementDate(dateFormatter.format(disbursementDetail.getExpectedDisbursementDate()))
-                                .dateFormat(DATE_FORMAT).locale("en").transactionAmount(disbursementDetail.getPrincipal()));
-            }
-        });
-        GetLoansLoanIdTransactionsTemplateResponse prepayDetail = this.loanTransactionHelper.getPrepaymentAmount(loanId,
-                dateFormatter.format(cleanupDate), DATE_FORMAT);
-        LocalDate transactionDate = prepayDetail.getDate();
-        Double amount = prepayDetail.getAmount() != null ? prepayDetail.getAmount().doubleValue() : 0.0;
-        Double netDisbursalAmount = prepayDetail.getNetDisbursalAmount() != null ? prepayDetail.getNetDisbursalAmount().doubleValue() : 0.0;
-        Double repayAmount = Double.compare(amount, 0.0) > 0 ? amount : netDisbursalAmount;
-        loanTransactionHelper.makeLoanRepayment(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat(DATE_FORMAT)
-                .transactionDate(dateFormatter.format(transactionDate)).locale("en").transactionAmount(repayAmount));
+    private void updateLoanStatuses(LoanStatus currentStatus, LoanStatus newStatus) {
+        List<Long> loanIds = getLoanIdsByStatusId(currentStatus.getValue());
+        ParallelExecutionHelper.runInParallel(loanIds, loanId -> updateLoanStatus(loanId, newStatus));
     }
 
-    private void rejectSubmittedLoan(Long loanId) {
-        GetLoansLoanIdResponse details = loanTransactionHelper.getLoanDetails(loanId);
-        loanTransactionHelper.rejectLoan(loanId, new PostLoansLoanIdRequest()
-                .rejectedOnDate(dateFormatter.format(details.getTimeline().getSubmittedOnDate())).locale("en").dateFormat(DATE_FORMAT));
-    }
-
-    private LocalDate determineCleanupDate() {
-        LocalDate tenantDate = Utils.getLocalDateOfTenant();
+    private void updateLoanStatus(Long loanId, LoanStatus newStatus) {
         try {
-            LocalDate maxTxnDate = LoanTransactionHelper.getMaxTransactionDateOfActiveLoans();
-            return maxTxnDate.isAfter(tenantDate) ? maxTxnDate : tenantDate;
+            fineractClient.defaultApi().updateLoanStatus(loanId, newStatus.getValue());
         } catch (Exception e) {
-            return tenantDate;
+            log.warn("Could not change status of loan {} to {}: {}", loanId, newStatus, e.getMessage());
         }
+    }
+
+    private List<Long> getLoanIdsByStatusId(Integer statusId) {
+        return ok(() -> fineractClient.defaultApi().getLoansByStatus(statusId));
     }
 }

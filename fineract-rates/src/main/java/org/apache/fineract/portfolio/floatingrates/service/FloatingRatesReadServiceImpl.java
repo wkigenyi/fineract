@@ -38,20 +38,13 @@ import org.springframework.jdbc.core.RowMapper;
 @RequiredArgsConstructor
 public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
 
-    private final JdbcTemplate jdbcTemplate;
+    protected final JdbcTemplate jdbcTemplate;
 
     @Override
     public List<FloatingRateData> retrieveAll() {
         FloatingRateRowMapper rateMapper = new FloatingRateRowMapper(false);
         final String sql = "select " + rateMapper.schema();
         return this.jdbcTemplate.query(sql, rateMapper); // NOSONAR
-    }
-
-    @Override
-    public List<FloatingRateData> retrieveAllActive() {
-        FloatingRateRowMapper rateMapper = new FloatingRateRowMapper(false);
-        final String sql = "select " + rateMapper.schema() + " where rate.is_active = true ";
-        return this.jdbcTemplate.query(sql, rateMapper);// NOSONAR
     }
 
     @Override
@@ -135,7 +128,7 @@ public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
                     null);
         }
 
-        public String schema() {
+        private String schema() {
             return FLOATING_RATE_SCHEMA;
         }
     }
@@ -172,7 +165,7 @@ public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
                     modifiedBy, modifiedOn);
         }
 
-        public String schema() {
+        private String schema() {
             return FLOATING_RATE_PERIOD_SCHEMA;
         }
     }
@@ -191,7 +184,7 @@ public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
             return new FloatingRateData(id, name, isBaseLendingRate, true, null, null, null, null, null, null);
         }
 
-        public String schema() {
+        private String schema() {
             return FLOATING_RATE_LOOKUP_SCHEMA;
         }
     }
@@ -245,7 +238,7 @@ public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
             return new InterestRatePeriodData(fromLocalDate, interestRate, isDifferentialToBLR, blrFromLocalDate, blrInterestRate);
         }
 
-        public String schema() {
+        private String schema() {
             return FLOATING_INTEREST_RATE_PERIOD_SCHEMA;
         }
     }

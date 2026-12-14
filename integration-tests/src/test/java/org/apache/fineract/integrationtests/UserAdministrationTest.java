@@ -25,15 +25,19 @@ import java.util.List;
 import java.util.Map;
 import org.apache.fineract.client.feign.FineractFeignClient;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
+import org.apache.fineract.client.feign.util.FeignCalls;
 import org.apache.fineract.client.models.ChangePwdUsersUserIdRequest;
 import org.apache.fineract.client.models.ChangePwdUsersUserIdResponse;
 import org.apache.fineract.client.models.GetOfficesResponse;
-import org.apache.fineract.client.models.GetUsersUserIdResponse;
+import org.apache.fineract.client.models.GlobalConfigurationPropertyData;
 import org.apache.fineract.client.models.PostUsersRequest;
 import org.apache.fineract.client.models.PostUsersResponse;
+import org.apache.fineract.client.models.PutGlobalConfigurationsRequest;
 import org.apache.fineract.client.models.PutUsersUserIdRequest;
 import org.apache.fineract.client.models.PutUsersUserIdResponse;
+import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
 import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignGlobalConfigurationHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignRoleHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignStaffHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignUserHelper;
@@ -55,10 +59,12 @@ public class UserAdministrationTest extends FeignIntegrationTest {
     private static final Logger LOG = LoggerFactory.getLogger(UserAdministrationTest.class);
     private final List<Long> transientUsers = new ArrayList<>();
     private FeignStaffHelper staffHelper;
+    private FeignGlobalConfigurationHelper globalConfigurationHelper;
 
     @BeforeAll
     public void setup() {
         staffHelper = new FeignStaffHelper(fineractClient());
+        globalConfigurationHelper = new FeignGlobalConfigurationHelper(fineractClient());
     }
 
     @AfterEach
@@ -168,7 +174,7 @@ public class UserAdministrationTest extends FeignIntegrationTest {
         Assertions.assertEquals(401, unauthorized.status());
 
         // The update password is still working perfectly
-        GetUsersUserIdResponse ok = ok(() -> clientFor(simpleUsername, updatedPassword).users().retrieveOneUser(userId));
+        ok(() -> clientFor(simpleUsername, updatedPassword).users().retrieveOneUser(userId));
     }
 
     @Test
@@ -199,7 +205,29 @@ public class UserAdministrationTest extends FeignIntegrationTest {
         Assertions.assertEquals(401, unauthorized.status());
 
         // The update password is still working perfectly
-        GetUsersUserIdResponse ok = ok(() -> clientFor(simpleUsername, updatedPassword).users().retrieveOneUser(userId));
+        ok(() -> clientFor(simpleUsername, updatedPassword).users().retrieveOneUser(userId));
+    }
+
+    @Test
+    public void testUpdateUserRejectsPreviouslyUsedPasswordWhenReuseCheckEnabled() {
+        String originalPassword = "QwE!5rTy#9uP0";
+        String updatedPassword = "pX268-4Pfv|kF6";
+        Long userId = createUserWithPassword(originalPassword);
+
+        GlobalConfigurationPropertyData originalReuseCheck = globalConfigurationHelper
+                .getGlobalConfigurationByName(GlobalConfigurationConstants.PASSWORD_REUSE_CHECK_HISTORY_COUNT);
+        setPasswordReuseCheck(true, 3L);
+        try {
+            ok(() -> fineractClient().users().updateUser(userId,
+                    new PutUsersUserIdRequest().password(updatedPassword).repeatPassword(updatedPassword)));
+
+            CallFailedRuntimeException exception = FeignCalls.fail(() -> fineractClient().users().updateUser(userId,
+                    new PutUsersUserIdRequest().password(originalPassword).repeatPassword(originalPassword)));
+            Assertions.assertEquals(400, exception.getStatus());
+            Assertions.assertEquals("error.msg.password.already.used", FeignErrors.errorGlobalisationCode(exception));
+        } finally {
+            setPasswordReuseCheck(originalReuseCheck.getEnabled(), originalReuseCheck.getValue());
+        }
     }
 
     @Test
@@ -269,4 +297,22 @@ public class UserAdministrationTest extends FeignIntegrationTest {
     private static FineractFeignClient clientFor(String username, String password) {
         return FineractFeignClientHelper.createNewFineractFeignClient(username, password);
     }
+
+    private Long createUserWithPassword(String password) {
+        Long roleId = FeignRoleHelper.createRole();
+        GetOfficesResponse headOffice = OfficeHelper.getHeadOffice();
+        PostUsersRequest createUserRequest = new PostUsersRequest().username(Utils.uniqueRandomStringGenerator("ReuseUser", 4))
+                .firstname(Utils.randomFirstNameGenerator()).lastname(Utils.randomLastNameGenerator()).email("whatever@mifos.org")
+                .password(password).repeatPassword(password).sendPasswordToEmail(false).officeId(headOffice.getId()).roles(List.of(roleId));
+        Long userId = FeignUserHelper.createUser(createUserRequest).getResourceId();
+        Assertions.assertNotNull(userId);
+        this.transientUsers.add(userId);
+        return userId;
+    }
+
+    private void setPasswordReuseCheck(Boolean enabled, Long value) {
+        globalConfigurationHelper.updateGlobalConfiguration(GlobalConfigurationConstants.PASSWORD_REUSE_CHECK_HISTORY_COUNT,
+                new PutGlobalConfigurationsRequest().enabled(enabled).value(value));
+    }
+
 }

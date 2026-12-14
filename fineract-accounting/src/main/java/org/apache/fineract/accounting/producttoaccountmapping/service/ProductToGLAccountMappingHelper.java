@@ -48,8 +48,6 @@ import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.portfolio.PortfolioProductType;
-import org.apache.fineract.portfolio.charge.domain.Charge;
-import org.apache.fineract.portfolio.charge.domain.ChargeRepositoryWrapper;
 import org.apache.fineract.portfolio.paymenttype.domain.PaymentType;
 import org.apache.fineract.portfolio.paymenttype.domain.PaymentTypeRepository;
 import org.apache.fineract.portfolio.paymenttype.exception.PaymentTypeNotFoundException;
@@ -65,10 +63,16 @@ public class ProductToGLAccountMappingHelper {
     protected final GLAccountRepository accountRepository;
     protected final ProductToGLAccountMappingRepository accountMappingRepository;
     protected final FromJsonHelper fromApiJsonHelper;
-    private final ChargeRepositoryWrapper chargeRepositoryWrapper;
+    private final AccountingChargeReadService accountingChargeReadService;
     protected final GLAccountRepositoryWrapper accountRepositoryWrapper;
     private final PaymentTypeRepository paymentTypeRepository;
     private final CodeValueRepository codeValueRepository;
+
+    public boolean hasCoreProductToAccountMapping(final Long productId, final PortfolioProductType portfolioProductType,
+            final int financialAccountType) {
+        return this.accountMappingRepository.findCoreProductToFinAccountMapping(productId, portfolioProductType.getValue(),
+                financialAccountType) != null;
+    }
 
     public void saveProductToAccountMapping(final JsonElement element, final String paramName, final Long productId,
             final int placeHolderTypeId, final GLAccountType expectedAccountType, final PortfolioProductType portfolioProductType) {
@@ -151,11 +155,6 @@ public class ProductToGLAccountMappingHelper {
     /**
      * Saves the payment type to Fund source mappings for a particular product/product type (also populates the changes
      * array if passed in)
-     *
-     * @param command
-     * @param element
-     * @param productId
-     * @param changes
      */
     public void savePaymentChannelToFundSourceMappings(final JsonCommand command, final JsonElement element, final Long productId,
             final Map<String, Object> changes, final PortfolioProductType portfolioProductType) {
@@ -188,11 +187,6 @@ public class ProductToGLAccountMappingHelper {
     /**
      * Saves the Charge to Income / Liability account mappings for a particular product/product type (also populates the
      * changes array if passed in)
-     *
-     * @param command
-     * @param element
-     * @param productId
-     * @param changes
      */
     public void saveChargesToGLAccountMappings(final JsonCommand command, final JsonElement element, final Long productId,
             final Map<String, Object> changes, final PortfolioProductType portfolioProductType, final boolean isPenalty) {
@@ -288,12 +282,6 @@ public class ProductToGLAccountMappingHelper {
         }
     }
 
-    /**
-     * @param command
-     * @param element
-     * @param productId
-     * @param changes
-     */
     public void updateChargeToIncomeAccountMappings(final JsonCommand command, final JsonElement element, final Long productId,
             final Map<String, Object> changes, final PortfolioProductType portfolioProductType, final boolean isPenalty) {
         // find all existing payment Channel to Fund source Mappings
@@ -311,14 +299,12 @@ public class ProductToGLAccountMappingHelper {
         }
 
         final JsonArray chargeToIncomeAccountMappingArray = this.fromApiJsonHelper.extractJsonArrayNamed(arrayFragmentName, element);
-        /**
+        /*
          * Variable stores a map representation of charges (key) and their associated income Id's (value) extracted from
          * the passed in Jsoncommand
-         **/
+         */
         final Map<Long, Long> inputChargeToIncomeAccountMap = new HashMap<>();
-        /***
-         * Variable stores all charges which have already been mapped to Income Accounts in the system
-         **/
+        // Variable stores all charges which have already been mapped to Income Accounts in the system
         final Set<Long> existingCharges = new HashSet<>();
         if (chargeToIncomeAccountMappingArray != null) {
             if (changes != null) {
@@ -335,16 +321,14 @@ public class ProductToGLAccountMappingHelper {
             // If input map is empty, delete all existing mappings
             if (inputChargeToIncomeAccountMap.size() == 0) {
                 this.accountMappingRepository.deleteAll(existingChargeToIncomeAccountMappings);
-            } /**
-               * Else, <br/>
-               * update existing mappings OR <br/>
-               * delete old mappings (which are already present, but not passed in as a part of Jsoncommand)<br/>
-               * Create new mappings for charges that are passed in as a part of the Jsoncommand but not already present
-               *
-               **/
+            } /*
+               * Else, <br/> update existing mappings OR <br/> delete old mappings (which are already present, but not
+               * passed in as a part of Jsoncommand)<br/> Create new mappings for charges that are passed in as a part
+               * of the Jsoncommand but not already present
+               */
             else {
                 for (final ProductToGLAccountMapping chargeToIncomeAccountMapping : existingChargeToIncomeAccountMappings) {
-                    final Long currentCharge = chargeToIncomeAccountMapping.getCharge().getId();
+                    final Long currentCharge = chargeToIncomeAccountMapping.getChargeId();
                     existingCharges.add(currentCharge);
                     // update existing mappings (if required)
                     if (inputChargeToIncomeAccountMap.containsKey(currentCharge)) {
@@ -377,12 +361,6 @@ public class ProductToGLAccountMappingHelper {
         }
     }
 
-    /**
-     * @param command
-     * @param element
-     * @param productId
-     * @param changes
-     */
     public void updatePaymentChannelToFundSourceMappings(final JsonCommand command, final JsonElement element, final Long productId,
             final Map<String, Object> changes, final PortfolioProductType portfolioProductType) {
         // find all existing payment Channel to Fund source Mappings
@@ -390,14 +368,13 @@ public class ProductToGLAccountMappingHelper {
                 .findAllPaymentTypeToFundSourceMappings(productId, portfolioProductType.getValue());
         final JsonArray paymentChannelMappingArray = this.fromApiJsonHelper
                 .extractJsonArrayNamed(LoanProductAccountingParams.PAYMENT_CHANNEL_FUND_SOURCE_MAPPING.getValue(), element);
-        /**
+        /*
          * Variable stores a map representation of Payment channels (key) and their fund sources (value) extracted from
          * the passed in Jsoncommand
-         **/
+         */
         final Map<Long, Long> inputPaymentChannelFundSourceMap = new HashMap<>();
-        /***
-         * Variable stores all payment types which have already been mapped to Fund Sources in the system
-         **/
+
+        // Variable stores all payment types which have already been mapped to Fund Sources in the system
         final Set<Long> existingPaymentTypes = new HashSet<>();
         if (paymentChannelMappingArray != null) {
             if (changes != null) {
@@ -415,14 +392,11 @@ public class ProductToGLAccountMappingHelper {
             // If input map is empty, delete all existing mappings
             if (inputPaymentChannelFundSourceMap.isEmpty()) {
                 this.accountMappingRepository.deleteAll(existingPaymentChannelToFundSourceMappings);
-            } /**
-               * Else, <br/>
-               * update existing mappings OR <br/>
-               * delete old mappings (which re already present, but not passed in as a part of Jsoncommand)<br/>
-               * Create new mappings for payment types that are passed in as a part of the Jsoncommand but not already
-               * present
-               *
-               **/
+            } /*
+               * Else, <br/> update existing mappings OR <br/> delete old mappings (which re already present, but not
+               * passed in as a part of Jsoncommand)<br/> Create new mappings for payment types that are passed in as a
+               * part of the Jsoncommand but not already present
+               */
             else {
                 for (final ProductToGLAccountMapping existingPaymentChannelToFundSourceMapping : existingPaymentChannelToFundSourceMappings) {
                     final Long currentPaymentChannelId = existingPaymentChannelToFundSourceMapping.getPaymentType().getId();
@@ -592,10 +566,6 @@ public class ProductToGLAccountMappingHelper {
         }
     }
 
-    /**
-     * @param productId
-     *
-     */
     private void savePaymentChannelToFundSourceMapping(final Long productId, final Long paymentTypeId,
             final Long paymentTypeSpecificFundAccountId, final PortfolioProductType portfolioProductType) {
         final PaymentType paymentType = this.paymentTypeRepository.findById(paymentTypeId)
@@ -607,21 +577,15 @@ public class ProductToGLAccountMappingHelper {
         this.accountMappingRepository.saveAndFlush(accountMapping);
     }
 
-    /**
-     * @param productId
-     *
-     */
     private void saveChargeToFundSourceMapping(final Long productId, final Long chargeId, final Long incomeAccountId,
             final PortfolioProductType portfolioProductType, final boolean isPenalty) {
-        final Charge charge = this.chargeRepositoryWrapper.findOneWithNotFoundDetection(chargeId);
+        this.accountingChargeReadService.validateChargeForMapping(chargeId);
 
         // TODO Vishwas: Need to validate if given charge is fee or Penalty
         // based on input condition
 
         GLAccount glAccount;
-        /**
-         * Both CASH and Accrual placeholders have the same value for income from Interest and penalties
-         **/
+        // Both CASH and Accrual placeholders have the same value for income from Interest and penalties
         CashAccountsForLoan placeHolderAccountType;
         if (isPenalty) {
             glAccount = getAccountByIdAndType(LoanProductAccountingParams.INCOME_ACCOUNT_ID.getValue(), GLAccountType.INCOME,
@@ -635,7 +599,7 @@ public class ProductToGLAccountMappingHelper {
         }
         final ProductToGLAccountMapping accountMapping = new ProductToGLAccountMapping().setGlAccount(glAccount).setProductId(productId)
                 .setProductType(portfolioProductType.getValue()).setFinancialAccountType(placeHolderAccountType.getValue())
-                .setCharge(charge);
+                .setChargeId(chargeId);
         this.accountMappingRepository.saveAndFlush(accountMapping);
     }
 
@@ -718,11 +682,6 @@ public class ProductToGLAccountMappingHelper {
     /**
      * Fetches account with a particular Id and throws and Exception it is not of the expected Account Category
      * ('ASSET','liability' etc)
-     *
-     * @param paramName
-     * @param expectedAccountType
-     * @param accountId
-     * @return
      */
     public GLAccount getAccountByIdAndType(final String paramName, final GLAccountType expectedAccountType, final Long accountId) {
         final GLAccount glAccount = this.accountRepositoryWrapper.findOneWithNotFoundDetection(accountId);

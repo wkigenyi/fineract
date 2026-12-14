@@ -27,7 +27,6 @@ import static org.mockito.Mockito.when;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
@@ -40,6 +39,7 @@ import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidati
 import org.apache.fineract.infrastructure.core.exception.UnsupportedParameterException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
+import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.apache.fineract.portfolio.workingcapitalloan.WorkingCapitalLoanConstants;
@@ -70,6 +70,7 @@ import org.mockito.quality.Strictness;
 class WorkingCapitalLoanDataValidatorRecoveryPaymentTest {
 
     private static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 3, 15);
+    private static final int HALF_UP_ROUNDING_MODE = 4;
     private static final LocalDate WRITE_OFF_DATE = LocalDate.of(2026, 2, 20);
 
     private WorkingCapitalLoanDataValidator validator;
@@ -86,9 +87,9 @@ class WorkingCapitalLoanDataValidatorRecoveryPaymentTest {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Asia/Kolkata", null));
         ThreadLocalContextUtil.setActionContext(ActionContext.DEFAULT);
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, BUSINESS_DATE)));
-        MoneyHelper.initializeTenantRoundingMode("default", RoundingMode.HALF_UP.ordinal());
+        MoneyHelper.initializeTenantRoundingMode("default", HALF_UP_ROUNDING_MODE);
 
-        validator = new WorkingCapitalLoanDataValidator(new FromJsonHelper(), null, null, transactionFinder, null, null, null);
+        validator = new WorkingCapitalLoanDataValidator(new FromJsonHelper(), null, null, transactionFinder, null, null, null, null);
 
         // A loan written off for 100, with nothing recovered yet.
         balance = WorkingCapitalLoanBalance.createFor(loan);
@@ -174,6 +175,15 @@ class WorkingCapitalLoanDataValidatorRecoveryPaymentTest {
                 () -> validator.validateRecoveryPayment(recoveryCommand(BUSINESS_DATE, "0"), loan));
         assertThat(ex.getErrors())
                 .anyMatch(error -> error.getParameterName().equals(WorkingCapitalLoanConstants.transactionAmountParamName));
+    }
+
+    @Test
+    void shouldRejectAnAmountFinerThanTheCurrency() {
+        when(loan.getCurrency()).thenReturn(new MonetaryCurrency("USD", 2, null));
+        final PlatformApiDataValidationException ex = assertThrows(PlatformApiDataValidationException.class,
+                () -> validator.validateRecoveryPayment(recoveryCommand(BUSINESS_DATE, "40.005"), loan));
+        assertThat(ex.getErrors()).anyMatch(error -> error.getParameterName().equals(WorkingCapitalLoanConstants.transactionAmountParamName)
+                && error.getUserMessageGlobalisationCode().endsWith("scale.is.greater.than.2"));
     }
 
     @Test

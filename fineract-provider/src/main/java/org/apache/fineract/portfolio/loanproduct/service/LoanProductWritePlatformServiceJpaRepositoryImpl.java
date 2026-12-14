@@ -25,6 +25,7 @@ import java.text.MessageFormat;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +36,7 @@ import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
+import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
@@ -72,6 +74,7 @@ import org.apache.fineract.portfolio.loanproduct.domain.LoanProduct;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanProductCreditAllocationRule;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanProductPaymentAllocationRule;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanProductRepository;
+import org.apache.fineract.portfolio.loanproduct.domain.LoanSupportedFeeRefundTypes;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanSupportedInterestRefundTypes;
 import org.apache.fineract.portfolio.loanproduct.exception.LoanProductCannotBeModifiedDueToNonClosedLoansException;
 import org.apache.fineract.portfolio.loanproduct.exception.LoanProductDateException;
@@ -140,6 +143,7 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
                     command, this.aprCalculator, floatingRate, rates, loanProductPaymentAllocationRules, loanProductCreditAllocationRules);
 
             loanProduct.updateLoanProductInRelatedClasses();
+            validateDownPaymentCharges(loanProduct);
             loanProduct.setTransactionProcessingStrategyName(
                     loanRepaymentScheduleTransactionProcessorFactory.determineProcessor(loanTransactionProcessingStrategyCode).getName());
 
@@ -152,10 +156,11 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
 
             // save accounting mappings
             this.accountMappingWritePlatformService.createLoanProductToGLAccountMapping(loanProduct.getId(), command);
+            this.fromApiJsonDeserializer.validateChargeAmortization(loanProduct);
             // check if the office specific products are enabled. If yes, then
             // save this savings product against a specific office
             // i.e. this savings product is specific for this office.
-            fineractEntityAccessUtil.checkConfigurationAndAddProductResrictionsForUserOffice(
+            fineractEntityAccessUtil.checkConfigurationAndAddProductRestrictionsForUserOffice(
                     FineractEntityAccessType.OFFICE_ACCESS_TO_LOAN_PRODUCTS, loanProduct.getId());
 
             if (command.parameterExists(LoanProductDataValidator.DATATABLES)) {
@@ -260,6 +265,15 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
                 }
             }
 
+            if (changes.containsKey("currencyCode")) {
+                // A request can change the currency without charges. Thus, the attached charges must also have the new
+                // currency.
+                final String loanProductCurrencyCode = product.getCurrency().getCode();
+                product.getCharges().forEach(charge -> validateChargeCurrency(charge, loanProductCurrencyCode));
+            }
+
+            validateDownPaymentCharges(product);
+
             if (changes.containsKey("paymentAllocation")) {
                 final List<LoanProductPaymentAllocationRule> loanProductPaymentAllocationRules = advancedPaymentJsonParser
                         .assembleLoanProductPaymentAllocationRules(command, product.getTransactionProcessingStrategyCode());
@@ -291,13 +305,15 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
             if (changes.containsKey(LoanProductConstants.ENABLE_BUY_DOWN_FEE_PARAM_NAME)) {
                 enableBuyDownFee = (boolean) changes.get(LoanProductConstants.ENABLE_BUY_DOWN_FEE_PARAM_NAME);
             }
+            final boolean enableChargeAmortization = product.getLoanProductRelatedDetail().isEnableChargeAmortization();
 
             // accounting related changes
             final boolean accountingTypeChanged = changes.containsKey("accountingRule");
             final Map<String, Object> accountingMappingChanges = this.accountMappingWritePlatformService
                     .updateLoanProductToGLAccountMapping(product.getId(), command, accountingTypeChanged, product.getAccountingRule(),
-                            enableIncomeCapitalization, enableBuyDownFee, merchantBuyDownFee);
+                            enableIncomeCapitalization, enableBuyDownFee, merchantBuyDownFee, enableChargeAmortization);
             changes.putAll(accountingMappingChanges);
+            this.fromApiJsonDeserializer.validateChargeAmortization(product);
 
             if (changes.containsKey(LoanProductConstants.RATES_PARAM_NAME)) {
                 final List<Rate> productRates = assembleListOfProductRates(command);
@@ -315,6 +331,15 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
                     supportedInterestRefundTypes.add(LoanSupportedInterestRefundTypes.valueOf(value.getAsString()));
                 });
                 product.getLoanProductRelatedDetail().setSupportedInterestRefundTypes(supportedInterestRefundTypes);
+            }
+
+            if (command.parameterExists(LoanProductConstants.SUPPORTED_FEE_REFUND_TYPES)) {
+                final JsonArray supportedTransactionsForFeeRefund = command
+                        .arrayOfParameterNamed(LoanProductConstants.SUPPORTED_FEE_REFUND_TYPES);
+                final List<LoanSupportedFeeRefundTypes> supportedFeeRefundTypes = new ArrayList<>();
+                supportedTransactionsForFeeRefund.iterator()
+                        .forEachRemaining(value -> supportedFeeRefundTypes.add(LoanSupportedFeeRefundTypes.valueOf(value.getAsString())));
+                product.getLoanProductRelatedDetail().setSupportedFeeRefundTypes(supportedFeeRefundTypes);
             }
 
             if (command.parameterExists(LoanProductConstants.CHARGE_OFF_BEHAVIOUR)) {
@@ -354,14 +379,19 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
         return isChangeFromFloatingToFlatOrViceVersa || isChangeInCriticalFloatingRateParams;
     }
 
-    private List<Charge> assembleListOfProductCharges(final JsonCommand command, final String currencyCode) {
+    private void validateDownPaymentCharges(final LoanProduct product) {
+        if (product.supportsDownPaymentCharges()) {
+            return;
+        }
+        product.getCharges().stream().filter(Charge::isDownPaymentCharge).findFirst().ifPresent(charge -> {
+            throw new GeneralPlatformDomainRuleException("error.msg.loan.product.down.payment.charge.requires.progressive.down.payment",
+                    "Down payment charge can be attached only to a progressive loan product with down payment enabled.", charge.getId());
+        });
+    }
+
+    private List<Charge> assembleListOfProductCharges(final JsonCommand command, final String loanProductCurrencyCode) {
 
         final List<Charge> charges = new ArrayList<>();
-
-        String loanProductCurrencyCode = command.stringValueOfParameterNamed("currencyCode");
-        if (loanProductCurrencyCode == null) {
-            loanProductCurrencyCode = currencyCode;
-        }
 
         if (command.parameterExists("charges")) {
             final JsonArray chargesArray = command.arrayOfParameterNamed("charges");
@@ -373,11 +403,7 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
                         final Long id = jsonObject.get("id").getAsLong();
 
                         final Charge charge = this.chargeRepository.findOneWithNotFoundDetection(id);
-
-                        if (!loanProductCurrencyCode.equals(charge.getCurrencyCode())) {
-                            final String errorMessage = "Charge and Loan Product must have the same currency.";
-                            throw new InvalidCurrencyException("charge", "attach.to.loan.product", errorMessage);
-                        }
+                        validateChargeCurrency(charge, loanProductCurrencyCode);
                         charges.add(charge);
                     }
                 }
@@ -385,6 +411,13 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
         }
 
         return charges;
+    }
+
+    private void validateChargeCurrency(final Charge charge, final String loanProductCurrencyCode) {
+        if (!loanProductCurrencyCode.equals(charge.getCurrencyCode())) {
+            final String errorMessage = "Charge and Loan Product must have the same currency.";
+            throw new InvalidCurrencyException("charge", "attach.to.loan.product", errorMessage);
+        }
     }
 
     private List<Rate> assembleListOfProductRates(final JsonCommand command) {
@@ -413,12 +446,12 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
      * Guaranteed to throw an exception no matter what the data integrity issue is.
      */
     private void handleDataIntegrityIssues(final JsonCommand command, final Throwable realCause, final Exception dve) {
-        if (realCause.getMessage().contains("'external_id'")) {
+        if (realCause.getMessage().contains("'external_id'") || realCause.getMessage().contains("m_product_loan_external_id_key")) {
 
             final String externalId = command.stringValueOfParameterNamed("externalId");
             throw new PlatformDataIntegrityException("error.msg.product.loan.duplicate.externalId",
                     "Loan Product with externalId `" + externalId + "` already exists", "externalId", externalId, realCause);
-        } else if (realCause.getMessage().contains("'unq_name'")) {
+        } else if (realCause.getMessage().contains("'unq_name'") || realCause.getMessage().contains("m_product_loan_name_key")) {
 
             final String name = command.stringValueOfParameterNamed("name");
             throw new PlatformDataIntegrityException("error.msg.product.loan.duplicate.name",
@@ -444,7 +477,7 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
     }
 
     private static boolean containsDuplicateShortnameErrorForMySQL(Throwable realCause) {
-        return (realCause.getMessage().contains("short_name") && realCause.getMessage().toLowerCase().contains("duplicate"));
+        return (realCause.getMessage().contains("short_name") && realCause.getMessage().toLowerCase(Locale.ROOT).contains("duplicate"));
     }
 
     private void validateInputDates(final JsonCommand command) {

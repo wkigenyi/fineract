@@ -21,7 +21,6 @@ package org.apache.fineract.portfolio.workingcapitalloan.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -30,7 +29,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashMap;
@@ -48,7 +46,9 @@ import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.event.business.domain.BusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.workingcapitalloan.transaction.WorkingCapitalLoanRecoveryPaymentTransactionBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.service.BusinessEventNotifierService;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
+import org.apache.fineract.organisation.office.domain.Office;
 import org.apache.fineract.portfolio.paymentdetail.service.PaymentDetailWritePlatformService;
 import org.apache.fineract.portfolio.workingcapitalloan.WorkingCapitalLoanConstants;
 import org.apache.fineract.portfolio.workingcapitalloan.accounting.WorkingCapitalLoanAccountingProcessor;
@@ -89,6 +89,7 @@ class WorkingCapitalLoanRecoveryPaymentWriteServiceTest {
 
     private static final Long LOAN_ID = 12L;
     private static final BigDecimal AMOUNT = new BigDecimal("40");
+    private static final int HALF_UP_ROUNDING_MODE = 4;
 
     @Mock
     private WorkingCapitalLoanRepository loanRepository;
@@ -120,6 +121,10 @@ class WorkingCapitalLoanRecoveryPaymentWriteServiceTest {
     @Mock
     private JsonCommand command;
 
+    @Mock
+    private Office office;
+    @Mock
+    private PlatformSecurityContext context;
     @InjectMocks
     private WorkingCapitalLoanRecoveryPaymentWriteServiceImpl recoveryPaymentService;
 
@@ -132,17 +137,18 @@ class WorkingCapitalLoanRecoveryPaymentWriteServiceTest {
         ThreadLocalContextUtil.setActionContext(ActionContext.DEFAULT);
         businessDate = LocalDate.now(ZoneId.systemDefault());
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(java.util.Map.of(BusinessDateType.BUSINESS_DATE, businessDate)));
-        MoneyHelper.initializeTenantRoundingMode("default", RoundingMode.HALF_UP.ordinal());
+        MoneyHelper.initializeTenantRoundingMode("default", HALF_UP_ROUNDING_MODE);
 
         balance = WorkingCapitalLoanBalance.createFor(loan);
         when(loanRepository.findById(LOAN_ID)).thenReturn(Optional.of(loan));
+        when(loan.getOffice()).thenReturn(office);
         when(loan.getId()).thenReturn(LOAN_ID);
         when(loan.getBalance()).thenReturn(balance);
         when(loan.getLoanProduct()).thenReturn(loanProduct);
         // Accounting off by default: most tests are about the balance mutation and the events, not the ledger.
         when(loanProduct.getAccountingRule()).thenReturn(WorkingCapitalAccountingRuleType.NONE);
         when(command.localDateValueOfParameterNamed(any())).thenReturn(businessDate);
-        when(fromApiJsonHelper.extractBigDecimalNamed(eq(WorkingCapitalLoanConstants.transactionAmountParamName), any(), anySet()))
+        when(fromApiJsonHelper.extractBigDecimalWithLocaleNamed(eq(WorkingCapitalLoanConstants.transactionAmountParamName), any()))
                 .thenReturn(AMOUNT);
     }
 

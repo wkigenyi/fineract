@@ -20,13 +20,19 @@ package org.apache.fineract.integrationtests.client;
 
 import static org.apache.fineract.client.feign.util.FeignCalls.fail;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import feign.Headers;
+import feign.Param;
+import feign.RequestLine;
 import feign.Response;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.ApiResponse;
 import org.apache.fineract.client.models.PostClientsRequest;
@@ -58,9 +64,11 @@ public class ReportsTest extends FeignIntegrationTest {
     private static final String STRING_PARAM_VARIABLE = "transactionId";
 
     private Long stringParamTestReportId;
+    private RawReportsApi rawReportsApi;
 
     @BeforeAll
     public void setupStringParamReport() {
+        rawReportsApi = fineractClient().create(RawReportsApi.class);
         PostRepostRequest request = new PostRepostRequest().reportName(STRING_PARAM_TEST_REPORT).reportType("Table").reportSubType("")
                 .reportCategory("Test").description("Integration test fixture for string parameter AS-header sanitisation")
                 .reportSql("SELECT '${transactionId}' AS transaction_ref, o.name AS office_name FROM m_office o WHERE o.id = 1")
@@ -121,6 +129,68 @@ public class ReportsTest extends FeignIntegrationTest {
                         .as("Client Listing CSV output should contain client %s", clientName).contains(clientName);
             }
         }
+    }
+
+    /**
+     * FINERACT-2622: the report SQL is no longer wrapped in a derived table, so its own ORDER BY is honored (MariaDB
+     * drops it inside a derived table), and two aliased columns that come from the same source column keep their own
+     * values (read by position, not by underlying column name).
+     */
+    @Test
+    void reportOrderByIsHonoredAndAliasedColumnsKeepTheirOwnValues() {
+        final String reportName = "OrderByAliasIntegrationTest";
+        final String reportSql = "SELECT a.id AS first_id, b.id AS second_id "
+                + "FROM (SELECT 1 AS id UNION ALL SELECT 2 UNION ALL SELECT 3) a "
+                + "JOIN (SELECT 1 AS id UNION ALL SELECT 2 UNION ALL SELECT 3) b ON b.id <> a.id " + "ORDER BY a.id DESC, b.id DESC";
+        PostRepostRequest request = new PostRepostRequest().reportName(reportName).reportType("Table").reportSubType("")
+                .reportCategory("Test").description("FINERACT-2622 ORDER BY and alias integration test fixture").reportSql(reportSql);
+        final Long reportId = ok(() -> fineractClient().reports().createReport(request)).getResourceId();
+        try {
+            RunReportsResponse result = ok(() -> fineractClient().runReports().runReportGetData(reportName, Map.of()));
+            assertEquals(List.of("first_id", "second_id"), result.getColumnHeaders().stream().map(h -> h.getColumnName()).toList());
+            List<Long> firstIds = result.getData().stream().map(r -> new BigDecimal(String.valueOf(r.getRow().get(0))).longValue())
+                    .toList();
+            List<Long> secondIds = result.getData().stream().map(r -> new BigDecimal(String.valueOf(r.getRow().get(1))).longValue())
+                    .toList();
+            assertEquals(List.of(3L, 3L, 2L, 2L, 1L, 1L), firstIds);
+            assertEquals(List.of(2L, 1L, 3L, 1L, 3L, 2L), secondIds);
+        } finally {
+            ok(() -> fineractClient().reports().deleteReport(reportId));
+        }
+    }
+
+    @Test
+    void retrieveReportFieldsKeepOnlyTheRequestedFields() {
+        Map<String, Object> report = ok(() -> rawReportsApi.retrieveReport(stringParamTestReportId, "id,reportName"));
+
+        assertEquals(Set.of("id", "reportName"), report.keySet(), report.toString());
+        assertEquals(STRING_PARAM_TEST_REPORT, report.get("reportName"));
+    }
+
+    @Test
+    void retrieveReportListFieldsKeepOnlyTheRequestedFields() {
+        List<Map<String, Object>> reports = ok(() -> rawReportsApi.retrieveReports("id,reportName"));
+
+        assertThat(reports).isNotEmpty();
+        reports.forEach(report -> assertEquals(Set.of("id", "reportName"), report.keySet(), report.toString()));
+    }
+
+    @Test
+    void reportFieldsRejectAnUnsupportedField() {
+        CallFailedRuntimeException single = fail(() -> rawReportsApi.retrieveReport(stringParamTestReportId, "bogus"));
+        assertEquals(400, single.getStatus(), single.getMessage());
+
+        CallFailedRuntimeException list = fail(() -> rawReportsApi.retrieveReports("bogus"));
+        assertEquals(400, list.getStatus(), list.getMessage());
+    }
+
+    @Test
+    void reportTemplateIsServedAndHonoursTheFieldsFilter() {
+        Map<String, Object> template = ok(() -> rawReportsApi.retrieveReportTemplate());
+        assertFalse(template.isEmpty(), "report template must not be empty");
+
+        CallFailedRuntimeException exception = fail(() -> rawReportsApi.retrieveReportTemplate("bogus"));
+        assertEquals(400, exception.getStatus(), exception.getMessage());
     }
 
     private Long createClient(String fullName) {
@@ -269,5 +339,21 @@ public class ReportsTest extends FeignIntegrationTest {
         CallFailedRuntimeException e = fail(
                 () -> fineractClient().runReports().runReportGetData(STRING_PARAM_TEST_REPORT, Map.of("R_transactionId", maliciousValue)));
         assertThat(e.getStatus()).isEqualTo(403);
+    }
+
+    @Headers("Accept: application/json")
+    interface RawReportsApi {
+
+        @RequestLine("GET /v1/reports/{reportId}?fields={fields}")
+        Map<String, Object> retrieveReport(@Param("reportId") Long reportId, @Param("fields") String fields);
+
+        @RequestLine("GET /v1/reports?fields={fields}")
+        List<Map<String, Object>> retrieveReports(@Param("fields") String fields);
+
+        @RequestLine("GET /v1/reports/template")
+        Map<String, Object> retrieveReportTemplate();
+
+        @RequestLine("GET /v1/reports/template?fields={fields}")
+        Map<String, Object> retrieveReportTemplate(@Param("fields") String fields);
     }
 }

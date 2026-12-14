@@ -35,5 +35,6 @@ gradleExp/
 .java-version
 
 .windsurf/
+__pycache__/
 docs/
 *.log

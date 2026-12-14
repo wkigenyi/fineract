@@ -39,9 +39,10 @@ import org.apache.fineract.client.models.WorkingCapitalBreachRequest;
 import org.apache.fineract.client.models.WorkingCapitalLoanBreachScheduleData;
 import org.apache.fineract.client.models.WorkingCapitalLoanNearBreachActionData;
 import org.apache.fineract.client.models.WorkingCapitalNearBreachRequest;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.WorkingCapitalLoanRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
-import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
@@ -57,6 +58,7 @@ import org.junit.jupiter.api.Test;
 
 public class WorkingCapitalLoanNearBreachConfigTest {
 
+    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private final WorkingCapitalLoanHelper loanHelper = new WorkingCapitalLoanHelper();
     private final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
     private final WorkingCapitalNearBreachHelper nearBreachHelper = new WorkingCapitalNearBreachHelper();
@@ -67,7 +69,7 @@ public class WorkingCapitalLoanNearBreachConfigTest {
     private final List<Long> createdProductIds = new ArrayList<>();
     private final List<Long> createdNearBreachIds = new ArrayList<>();
     private final List<Long> createdBreachIds = new ArrayList<>();
-    private final Long createdClientId = ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+    private final Long createdClientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
 
     @AfterEach
     void cleanup() {
@@ -152,7 +154,7 @@ public class WorkingCapitalLoanNearBreachConfigTest {
     public void testCreateNearBreachActionByExternalIdSucceeds() {
         final String externalId = "wcl-nb-ext-" + UUID.randomUUID().toString().substring(0, 8);
         final Long nearBreachId = createNearBreachTemplate(BigDecimal.valueOf(20), 7, "DAYS");
-        final Long loanId = createActiveLoanWithNearBreach(nearBreachId, externalId);
+        createActiveLoanWithNearBreach(nearBreachId, externalId);
         final BigDecimal newThreshold = BigDecimal.valueOf(55);
         final Integer newFrequency = 7;
         final String newFrequencyType = "DAYS";
@@ -228,7 +230,7 @@ public class WorkingCapitalLoanNearBreachConfigTest {
             final List<WorkingCapitalLoanBreachScheduleData> schedule = nearBreachActionsHelper.getBreachSchedule(loanId);
             assertFalse(schedule.isEmpty());
             final WorkingCapitalLoanBreachScheduleData period = schedule.getFirst();
-            assertEquals(Boolean.TRUE, period.getNearBreach(),
+            assertEquals(Boolean.valueOf(true), period.getNearBreach(),
                     "Near breach should be flagged on the 14-day evaluation point with no payment");
         });
     }
@@ -361,7 +363,7 @@ public class WorkingCapitalLoanNearBreachConfigTest {
 
     private Long createProduct() {
         final String uniqueName = "WCL NB Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         final Long productId = productHelper
                 .createWorkingCapitalLoanProduct(
                         new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
@@ -372,7 +374,7 @@ public class WorkingCapitalLoanNearBreachConfigTest {
 
     private Long createProductWithNearBreach(final Long nearBreachId) {
         final String uniqueName = "WCL NB Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
         final Long breachId = breachHelper
                 .create(new WorkingCapitalBreachRequest().name(Utils.randomStringGenerator("Breach", 12)).breachFrequency(60)
                         .breachFrequencyType("DAYS").breachAmountCalculationType("PERCENTAGE").breachAmount(BigDecimal.valueOf(10)));

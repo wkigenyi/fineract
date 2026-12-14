@@ -23,6 +23,7 @@ import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 import static org.apache.fineract.test.data.paymenttype.DefaultPaymentType.AUTOPAY;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.cucumber.datatable.DataTable;
 import io.cucumber.java.en.And;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
@@ -51,6 +52,7 @@ import org.apache.fineract.client.models.PostLoansLoanIdTransactionsResponse;
 import org.apache.fineract.client.models.PostLoansLoanIdTransactionsTransactionIdRequest;
 import org.apache.fineract.client.models.PostLoansResponse;
 import org.apache.fineract.client.models.PostUsersResponse;
+import org.apache.fineract.client.models.PutLoansLoanIdRequest;
 import org.apache.fineract.test.api.FineractClientConfiguration;
 import org.apache.fineract.test.data.TransactionType;
 import org.apache.fineract.test.data.paymenttype.DefaultPaymentType;
@@ -153,6 +155,37 @@ public class LoanRepaymentStepDef extends AbstractStepDef {
                 repaymentRequest, Map.<String, Object>of("command", "repayment")));
         testContext().set(TestContextKey.LOAN_REPAYMENT_RESPONSE, repaymentResponse);
         eventCheckHelper.loanBalanceChangedEventCheck(loanId);
+    }
+
+    @Then("Created user cannot make {string} repayment on {string} with {double} EUR transaction amount")
+    public void createdUserCannotMakeRepayment(String repaymentType, String transactionDate, double transactionAmount) {
+        PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        long loanId = loanResponse.getLoanId();
+        DefaultPaymentType paymentType = DefaultPaymentType.valueOf(repaymentType);
+        long paymentTypeValue = paymentTypeResolver.resolve(paymentType);
+        PostLoansLoanIdTransactionsRequest repaymentRequest = loanRequestFactory.defaultRepaymentRequest().transactionDate(transactionDate)
+                .transactionAmount(transactionAmount).paymentTypeId(paymentTypeValue).dateFormat(DATE_FORMAT).locale(DEFAULT_LOCALE);
+
+        String username = testContext().get(TestContextKey.CREATED_SIMPLE_USER_USERNAME);
+        String password = testContext().get(TestContextKey.CREATED_SIMPLE_USER_PASSWORD);
+        FineractFeignClient userClient = fineractClientConfiguration.fineractFeignClientForUser(username, password);
+
+        CallFailedRuntimeException exception = fail(() -> userClient.loanTransactions().handleCommandsLoanTransaction(loanId,
+                repaymentRequest, Map.<String, Object>of("command", "repayment")));
+        assertThat(exception.getStatus()).isEqualTo(403);
+    }
+
+    @Then("Created user cannot mark the loan as fraud")
+    public void createdUserCannotMarkLoanAsFraud() {
+        PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        long loanId = loanResponse.getLoanId();
+        String username = testContext().get(TestContextKey.CREATED_SIMPLE_USER_USERNAME);
+        String password = testContext().get(TestContextKey.CREATED_SIMPLE_USER_PASSWORD);
+        FineractFeignClient userClient = fineractClientConfiguration.fineractFeignClientForUser(username, password);
+
+        CallFailedRuntimeException exception = fail(() -> userClient.loans().updateLoanApplication(loanId,
+                new PutLoansLoanIdRequest().fraud(true), Map.of("command", "markAsFraud")));
+        assertThat(exception.getStatus()).isEqualTo(403);
     }
 
     @And("Created user makes externalID controlled {string} repayment on {string} with {double} EUR transaction amount")
@@ -651,7 +684,8 @@ public class LoanRepaymentStepDef extends AbstractStepDef {
         int nthItem = transactionNumber - 1;
         Assert.notNull(transactions, "Transactions list should be NOT null.");
         GetLoansLoanIdTransactions targetTransaction = transactions.stream()
-                .filter(t -> t.getType() != null && transactionType.getValue().equalsIgnoreCase(t.getType().getValue()))
+                .filter(t -> t.getType() != null
+                        && transactionType.getValue().replace(" ", "").equalsIgnoreCase(t.getType().getValue().replace(" ", "")))
                 .filter(t -> originalDate.equals(t.getDate())).toList().get(nthItem);
 
         PostLoansLoanIdTransactionsTransactionIdRequest repaymentUndoRequest = loanRequestFactory
@@ -662,6 +696,32 @@ public class LoanRepaymentStepDef extends AbstractStepDef {
                 targetTransaction.getId(), repaymentUndoRequest, Map.of("command", "adjust")));
         Assert.notNull(result, "Result of adjust loan transaction should be NOT null.");
         testContext().set(TestContextKey.LOAN_ADJUST_TRANSACTION_RESPONSE, result);
+    }
+
+    @Then("Customer is forbidden to adjust {string}th {string} transaction made on {string} with {double} EUR transaction amount due to a validation error:")
+    public void makeTransactionAdjustForbidden(String nthItemStr, String transactionType, String transactionDate, double transactionAmount,
+            DataTable table) throws IOException {
+        eventStore.reset();
+        PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        long loanId = loanResponse.getLoanId();
+        GetLoansLoanIdTransactions targetTransaction = eventCheckHelper.findNthTransaction(nthItemStr, transactionType, transactionDate,
+                loanId);
+
+        PostLoansLoanIdTransactionsTransactionIdRequest adjustRequest = loanRequestFactory.defaultRepaymentAdjustRequest(transactionAmount)
+                .transactionDate(transactionDate);
+
+        CallFailedRuntimeException exception = fail(() -> fineractClient.loanTransactions().adjustLoanTransaction(loanId,
+                targetTransaction.getId(), adjustRequest, Map.<String, Object>of("command", "adjust")));
+
+        List<List<String>> data = table.asLists();
+        int httpCodeExpected = Integer.parseInt(data.get(0).get(1));
+        String errorMessageExpected = data.get(1).get(1);
+
+        assertThat(exception.getStatus()).as(ErrorMessageHelper.wrongErrorCode(exception.getStatus(), httpCodeExpected))
+                .isEqualTo(httpCodeExpected);
+        assertThat(exception.getDeveloperMessage())
+                .as(ErrorMessageHelper.wrongErrorMessage(exception.getDeveloperMessage(), errorMessageExpected))
+                .contains(errorMessageExpected);
     }
 
     @Then("Adjusted transaction is created with {double} amount and {string} payment type")

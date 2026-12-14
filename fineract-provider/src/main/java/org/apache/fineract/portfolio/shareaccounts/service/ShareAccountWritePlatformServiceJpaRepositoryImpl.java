@@ -27,6 +27,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.fineract.accounting.journalentry.service.JournalEntryWritePlatformService;
@@ -52,6 +53,8 @@ import org.apache.fineract.portfolio.account.service.AccountTransfersWritePlatfo
 import org.apache.fineract.portfolio.accounts.constants.ShareAccountApiConstants;
 import org.apache.fineract.portfolio.note.domain.Note;
 import org.apache.fineract.portfolio.note.domain.NoteRepository;
+import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
+import org.apache.fineract.portfolio.paymentdetail.service.PaymentDetailWritePlatformService;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransaction;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransactionRepository;
@@ -68,6 +71,7 @@ import org.apache.fineract.portfolio.shareproducts.domain.ShareProductRepository
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.jpa.JpaSystemException;
 
+@RequiredArgsConstructor
 public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareAccountWritePlatformService {
 
     private final ShareAccountDataSerializer accountDataSerializer;
@@ -85,38 +89,22 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     private final NoteRepository noteRepository;
 
     private final BusinessEventNotifierService businessEventNotifierService;
+
+    private final PaymentDetailWritePlatformService paymentDetailWritePlatformService;
+
+    // bankayo: share purchase from / redeem to linked savings
     private final AccountTransfersWritePlatformService accountTransfersWritePlatformService;
     private final SavingsAccountWritePlatformService savingsAccountWritePlatformService;
     private final SavingsAccountTransactionRepository savingsAccountTransactionRepository;
     private final AccountTransferDetailRepository accountTransferDetailRepository;
 
-    public ShareAccountWritePlatformServiceJpaRepositoryImpl(final ShareAccountDataSerializer accountDataSerializer,
-            final ShareAccountRepositoryWrapper shareAccountRepository, final ShareProductRepositoryWrapper shareProductRepository,
-            final AccountNumberGenerator accountNumberGenerator, final AccountNumberFormatRepositoryWrapper accountNumberFormatRepository,
-            final JournalEntryWritePlatformService journalEntryWritePlatformService, final NoteRepository noteRepository,
-            final BusinessEventNotifierService businessEventNotifierService,
-            final AccountTransfersWritePlatformService accountTransfersWritePlatformService,
-            final SavingsAccountWritePlatformService savingsAccountWritePlatformService,
-            final SavingsAccountTransactionRepository savingsAccountTransactionRepository,
-            final AccountTransferDetailRepository accountTransferDetailRepository) {
-        this.accountDataSerializer = accountDataSerializer;
-        this.shareAccountRepository = shareAccountRepository;
-        this.shareProductRepository = shareProductRepository;
-        this.accountNumberGenerator = accountNumberGenerator;
-        this.accountNumberFormatRepository = accountNumberFormatRepository;
-        this.journalEntryWritePlatformService = journalEntryWritePlatformService;
-        this.noteRepository = noteRepository;
-        this.businessEventNotifierService = businessEventNotifierService;
-        this.accountTransfersWritePlatformService = accountTransfersWritePlatformService;
-        this.savingsAccountWritePlatformService = savingsAccountWritePlatformService;
-        this.savingsAccountTransactionRepository = savingsAccountTransactionRepository;
-        this.accountTransferDetailRepository = accountTransferDetailRepository;
-    }
-
     @Override
     public CommandProcessingResult createShareAccount(JsonCommand jsonCommand) {
         try {
             ShareAccount account = this.accountDataSerializer.validateAndCreate(jsonCommand);
+            for (ShareAccountTransaction txn : account.getPendingForApprovalSharePurchaseTransactions()) {
+                attachPaymentDetail(jsonCommand, txn);
+            }
             this.shareAccountRepository.saveAndFlush(account);
             generateAccountNumber(account);
 
@@ -173,7 +161,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
         final Map<String, Object> accountingBridgeData = new HashMap<>();
         Boolean cashBasedAccounting = account.getShareProduct().getAccountingType() == 2;
         accountingBridgeData.put("cashBasedAccountingEnabled", cashBasedAccounting);
-        accountingBridgeData.put("accrualBasedAccountingEnabled", Boolean.FALSE);
+        accountingBridgeData.put("accrualBasedAccountingEnabled", false);
         accountingBridgeData.put("shareAccountId", account.getId());
         accountingBridgeData.put("shareProductId", account.getShareProduct().getId());
         accountingBridgeData.put("officeId", account.getOfficeId());
@@ -204,8 +192,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
             }
 
             transactionDto.put("chargeAmount", transaction.chargeAmount());
-            transactionDto.put("paymentTypeId", null); // FIXME::make it cash
-                                                       // payment
+            transactionDto.put("paymentTypeId", transaction.getPaymentTypeId());
             if (transaction.getChargesPaidBy() != null && !transaction.getChargesPaidBy().isEmpty()) {
                 final List<Map<String, Object>> chargesPaidData = new ArrayList<>();
                 transactionDto.put("chargesPaid", chargesPaidData);
@@ -228,7 +215,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     public CommandProcessingResult updateShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
             LocalDate transactionDate = DateUtils.getBusinessLocalDate();
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndUpdate(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -260,10 +247,12 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult applyAddtionalShares(final Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndApplyAddtionalShares(jsonCommand, account);
             ShareAccountTransaction transaction = null;
             if (!changes.isEmpty()) {
+                final Map<String, Object> paymentDetailChanges = attachPaymentDetail(jsonCommand,
+                        (ShareAccountTransaction) changes.get(ShareAccountApiConstants.additionalshares_paramname));
                 this.shareAccountRepository.saveAndFlush(account);
                 transaction = (ShareAccountTransaction) changes.get(ShareAccountApiConstants.additionalshares_paramname);
                 transaction = account.getShareAccountTransaction(transaction);
@@ -274,6 +263,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                     }
                     changes.clear();
                     changes.put(ShareAccountApiConstants.additionalshares_paramname, transaction.getId());
+                    changes.putAll(paymentDetailChanges);
                     Set<ShareAccountTransaction> transactions = new HashSet<>();
                     transactions.add(transaction);
                     this.journalEntryWritePlatformService.createJournalEntriesForShares(populateJournalEntries(account, transactions));
@@ -296,7 +286,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     public CommandProcessingResult approveShareAccount(Long accountId, JsonCommand jsonCommand) {
 
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndApprove(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -341,7 +331,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                         final AccountTransferDTO accountTransferDTO = new AccountTransferDTO(transaction.getPurchasedDate(),
                                 transaction.amount(), PortfolioAccountType.SAVINGS, PortfolioAccountType.SHARES,
                                 account.getSavingsAccount().getId(), account.getId(), "Share Purchase", null, null, null, null, null, null,
-                                null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null, null,
+                                null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null,
                                 org.apache.fineract.infrastructure.core.domain.ExternalId.empty(), null, null, account.getSavingsAccount(),
                                 Boolean.TRUE, Boolean.FALSE);
                         this.accountTransfersWritePlatformService.transferFunds(accountTransferDTO);
@@ -369,7 +359,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult rejectShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndReject(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.saveAndFlush(account);
@@ -407,7 +397,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult undoApproveShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndUndoApprove(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -445,7 +435,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     public CommandProcessingResult activateShareAccount(Long accountId, JsonCommand jsonCommand) {
 
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndActivate(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -468,7 +458,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     public CommandProcessingResult approveAdditionalShares(Long accountId, JsonCommand jsonCommand) {
 
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndApproveAddtionalShares(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.saveAndFlush(account);
@@ -506,7 +496,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                             final AccountTransferDTO accountTransferDTO = new AccountTransferDTO(transaction.getPurchasedDate(),
                                     transaction.amount(), PortfolioAccountType.SAVINGS, PortfolioAccountType.SHARES,
                                     account.getSavingsAccount().getId(), account.getId(), "Additional Share Purchase", null, null, null,
-                                    null, null, null, null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null, null,
+                                    null, null, null, null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null,
                                     org.apache.fineract.infrastructure.core.domain.ExternalId.empty(), null, null,
                                     account.getSavingsAccount(), Boolean.TRUE, Boolean.FALSE);
                             this.accountTransfersWritePlatformService.transferFunds(accountTransferDTO);
@@ -534,7 +524,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult rejectAdditionalShares(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndRejectAddtionalShares(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.saveAndFlush(account);
@@ -566,9 +556,11 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult redeemShares(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndRedeemShares(jsonCommand, account);
             if (!changes.isEmpty()) {
+                final Map<String, Object> paymentDetailChanges = attachPaymentDetail(jsonCommand,
+                        (ShareAccountTransaction) changes.get(ShareAccountApiConstants.requestedshares_paramname));
                 this.shareAccountRepository.saveAndFlush(account);
                 ShareAccountTransaction transaction = (ShareAccountTransaction) changes
                         .get(ShareAccountApiConstants.requestedshares_paramname);
@@ -590,6 +582,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                 if (transaction.getSavingsTransactionId() != null) {
                     changes.put("savingsTransactionId", transaction.getSavingsTransactionId());
                 }
+                changes.putAll(paymentDetailChanges);
 
             }
             return new CommandProcessingResultBuilder() //
@@ -657,9 +650,11 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult closeShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndClose(jsonCommand, account);
             if (!changes.isEmpty()) {
+                final Map<String, Object> paymentDetailChanges = attachPaymentDetail(jsonCommand,
+                        (ShareAccountTransaction) changes.get(ShareAccountApiConstants.requestedshares_paramname));
                 this.shareAccountRepository.saveAndFlush(account);
                 final String noteText = jsonCommand.stringValueOfParameterNamed("note");
                 if (StringUtils.isNotBlank(noteText)) {
@@ -679,6 +674,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                 if (transaction.getSavingsTransactionId() != null) {
                     changes.put("savingsTransactionId", transaction.getSavingsTransactionId());
                 }
+                changes.putAll(paymentDetailChanges);
 
             }
             return new CommandProcessingResultBuilder() //
@@ -703,7 +699,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
         final SavingsAccount savingsAccount = account.getSavingsAccount();
         final AccountTransferDTO accountTransferDTO = new AccountTransferDTO(transaction.getPurchasedDate(), transferAmount,
                 PortfolioAccountType.SHARES, PortfolioAccountType.SAVINGS, account.getId(), savingsAccount.getId(), "Share Redeem", null,
-                null, null, null, null, null, null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null, null,
+                null, null, null, null, null, null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null,
                 org.apache.fineract.infrastructure.core.domain.ExternalId.empty(), null, savingsAccount, null, Boolean.TRUE, Boolean.FALSE);
         final Long transferDetailsId = this.accountTransfersWritePlatformService.transferFunds(accountTransferDTO);
         final AccountTransferDetails transferDetails = this.accountTransferDetailRepository.findById(transferDetailsId).orElse(null);
@@ -715,6 +711,16 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                 this.shareAccountRepository.saveAndFlush(account);
             }
         }
+    }
+
+    private Map<String, Object> attachPaymentDetail(final JsonCommand jsonCommand, final ShareAccountTransaction transaction) {
+        final Map<String, Object> paymentDetailChanges = new HashMap<>();
+        final PaymentDetail paymentDetail = this.paymentDetailWritePlatformService.createAndPersistPaymentDetail(jsonCommand,
+                paymentDetailChanges);
+        if (paymentDetail != null && transaction != null) {
+            transaction.setPaymentDetail(paymentDetail);
+        }
+        return paymentDetailChanges;
     }
 
     private void handleDataIntegrityIssues(final JsonCommand command, final Throwable realCause, final Exception dve) {

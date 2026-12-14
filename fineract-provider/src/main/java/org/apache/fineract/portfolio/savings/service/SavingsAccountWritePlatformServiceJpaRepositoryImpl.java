@@ -22,10 +22,15 @@ import static org.apache.fineract.portfolio.savings.SavingsApiConstants.SAVINGS_
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.SAVINGS_ACCOUNT_RESOURCE_NAME;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.amountParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.chargeIdParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.dateFormatParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.dueAsOfDateParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.feeIntervalParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.feeOnMonthDayParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.lienAllowedParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.localeParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.transactionAmountParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.transactionDateParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.transactionTimeParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.withHoldTaxParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.withdrawBalanceParamName;
 
@@ -34,10 +39,13 @@ import com.google.gson.JsonElement;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
+import java.time.MonthDay;
+import java.time.OffsetTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -56,7 +64,6 @@ import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
-import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
@@ -90,6 +97,7 @@ import org.apache.fineract.portfolio.charge.domain.ChargeCalculationType;
 import org.apache.fineract.portfolio.charge.domain.ChargeRepositoryWrapper;
 import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 import org.apache.fineract.portfolio.client.domain.Client;
+import org.apache.fineract.portfolio.client.domain.ClientTransactionRepository;
 import org.apache.fineract.portfolio.client.exception.ClientNotActiveException;
 import org.apache.fineract.portfolio.group.domain.Group;
 import org.apache.fineract.portfolio.group.exception.GroupNotActiveException;
@@ -118,6 +126,8 @@ import org.apache.fineract.portfolio.savings.domain.SavingsAccountRepositoryWrap
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountStatusType;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransaction;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransactionRepository;
+import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransactionSummaryWrapper;
+import org.apache.fineract.portfolio.savings.exception.InsufficientAccountBalanceException;
 import org.apache.fineract.portfolio.savings.exception.PostInterestAsOnDateException;
 import org.apache.fineract.portfolio.savings.exception.PostInterestAsOnDateException.PostInterestAsOnExceptionType;
 import org.apache.fineract.portfolio.savings.exception.PostInterestClosingDateException;
@@ -134,7 +144,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.CollectionUtils;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -146,12 +155,14 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     private final StaffRepositoryWrapper staffRepository;
     private final SavingsAccountTransactionRepository savingsAccountTransactionRepository;
     private final SavingsAccountAssembler savingAccountAssembler;
+    private final SavingsAccountInterestCalculationService savingsAccountInterestCalculationService;
     private final SavingsAccountTransactionDataValidator savingsAccountTransactionDataValidator;
     private final SavingsAccountChargeDataValidator savingsAccountChargeDataValidator;
     private final PaymentDetailWritePlatformService paymentDetailWritePlatformService;
     private final SavingsAccountDomainService savingsAccountDomainService;
     private final NoteRepository noteRepository;
     private final AccountTransfersReadPlatformService accountTransfersReadPlatformService;
+    private final ClientTransactionRepository clientTransactionRepository;
     private final AccountAssociationsReadPlatformService accountAssociationsReadPlatformService;
     private final ChargeRepositoryWrapper chargeRepository;
     private final SavingsAccountChargeRepositoryWrapper savingsAccountChargeRepository;
@@ -168,7 +179,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     private final SavingsAccountPostInterestService savingsAccountPostInterestService;
     private final SavingsAccountActivationService savingsAccountActivationService;
     private final ExternalIdFactory externalIdFactory;
-    private final ErrorHandler errorHandler;
 
     @Transactional
     @Override
@@ -201,7 +211,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         this.savingsAccountTransactionDataValidator.validateActivation(command);
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
 
         checkClientOrGroupActive(account);
         final Set<Long> existingTransactionIds = new HashSet<>();
@@ -267,14 +277,87 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     @Transactional
     @Override
     public CommandProcessingResult gsimDeposit(final Long gsimId, final JsonCommand command) {
-        JsonArray savingsArray = command.arrayOfParameterNamed("savingsArray");
+        final JsonArray savingsArray = extractSavingsArray(command);
+        validateGsimDeposit(savingsArray);
 
         CommandProcessingResult result = null;
         for (JsonElement element : savingsArray) {
-            result = deposit(element.getAsJsonObject().get("childAccountId").getAsLong(),
+            result = deposit(element.getAsJsonObject().get(SavingsApiConstants.childAccountIdParamName).getAsLong(),
                     JsonCommand.fromExistingCommand(command, element));
         }
         return result;
+    }
+
+    /**
+     * {@link JsonCommand#arrayOfParameterNamed} calls getAsJsonArray() on whatever member it finds, so an explicit null
+     * or a value that is not an array would throw an IllegalStateException before validateGsimDeposit could report it.
+     * The member is therefore read from the parsed body and type-checked first.
+     */
+    JsonArray extractSavingsArray(final JsonCommand command) {
+        final JsonElement parsedCommand = command.parsedJson();
+        if (parsedCommand == null || !parsedCommand.isJsonObject()) {
+            return null;
+        }
+        final JsonElement savingsArray = parsedCommand.getAsJsonObject().get(SavingsApiConstants.savingsArrayParamName);
+        if (savingsArray == null || savingsArray.isJsonNull()) {
+            return null;
+        }
+        if (!savingsArray.isJsonArray()) {
+            final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+            new DataValidatorBuilder(dataValidationErrors).resource(SAVINGS_ACCOUNT_RESOURCE_NAME).reset()
+                    .parameter(SavingsApiConstants.savingsArrayParamName).failWithCode("must.be.an.array");
+            throw new PlatformApiDataValidationException(dataValidationErrors);
+        }
+        return savingsArray.getAsJsonArray();
+    }
+
+    /**
+     * The GSIM deposit body is read straight out of the JSON instead of going through a validator, so every malformed
+     * shape used to leave the platform with an HTTP 500: a missing savingsArray arrived as null and failed the loop, an
+     * entry without a numeric childAccountId failed on getAsLong(), and an empty array left the handler returning a
+     * null result. Each of those is a client error, so they are reported as validation errors instead.
+     */
+    void validateGsimDeposit(final JsonArray savingsArray) {
+        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
+                .resource(SAVINGS_ACCOUNT_RESOURCE_NAME);
+
+        if (savingsArray == null || savingsArray.isEmpty()) {
+            baseDataValidator.reset().parameter(SavingsApiConstants.savingsArrayParamName).failWithCode("cannot.be.blank");
+            throw new PlatformApiDataValidationException(dataValidationErrors);
+        }
+
+        for (int i = 0; i < savingsArray.size(); i++) {
+            final JsonElement element = savingsArray.get(i);
+            if (element == null || !element.isJsonObject()) {
+                baseDataValidator.reset().parameter(SavingsApiConstants.savingsArrayParamName).failWithCode("must.contain.objects", i);
+                continue;
+            }
+            final JsonElement childAccountId = element.getAsJsonObject().get(SavingsApiConstants.childAccountIdParamName);
+            if (childAccountId == null || childAccountId.isJsonNull()) {
+                baseDataValidator.reset().parameter(SavingsApiConstants.childAccountIdParamName).failWithCode("cannot.be.blank", i);
+            } else if (!isReadableAsLong(childAccountId)) {
+                baseDataValidator.reset().parameter(SavingsApiConstants.childAccountIdParamName).failWithCode("must.be.a.number", i);
+            }
+        }
+
+        if (!dataValidationErrors.isEmpty()) {
+            throw new PlatformApiDataValidationException(dataValidationErrors);
+        }
+    }
+
+    // Whatever getAsLong() already accepts is left alone, numeric strings included, so only the shapes that used to
+    // throw become validation errors.
+    private static boolean isReadableAsLong(final JsonElement element) {
+        if (!element.isJsonPrimitive()) {
+            return false;
+        }
+        try {
+            element.getAsLong();
+            return true;
+        } catch (final NumberFormatException e) {
+            return false;
+        }
     }
 
     @Transactional
@@ -287,7 +370,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
 
         if (account.getGsim() != null) {
             isGsim = true;
@@ -299,6 +382,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(locale);
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed("transactionDate");
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transactionTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed("transactionAmount");
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
 
@@ -309,7 +393,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         boolean isAccountTransfer = false;
         boolean isRegularTransaction = true;
         final SavingsAccountTransaction deposit = this.savingsAccountDomainService.handleDeposit(account, fmt, transactionDate,
-                transactionAmount, paymentDetail, isAccountTransfer, isRegularTransaction, backdatedTxnsAllowedTill);
+                transactionTime, transactionAmount, paymentDetail, isAccountTransfer, isRegularTransaction, backdatedTxnsAllowedTill);
         deposit.updateExternalId(externalId);
         this.savingsAccountTransactionRepository.save(deposit);
 
@@ -359,6 +443,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         boolean isGsim = false;
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed("transactionDate");
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transactionTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed("transactionAmount");
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
 
@@ -370,7 +455,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
 
         if (account.getGsim() != null) {
             isGsim = true;
@@ -387,7 +472,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final SavingsTransactionBooleanValues transactionBooleanValues = new SavingsTransactionBooleanValues(isAccountTransfer,
                 isRegularTransaction, isApplyWithdrawFee, isInterestTransfer, isWithdrawBalance);
         final SavingsAccountTransaction withdrawal = this.savingsAccountDomainService.handleWithdrawal(account, fmt, transactionDate,
-                transactionAmount, paymentDetail, transactionBooleanValues, backdatedTxnsAllowedTill);
+                transactionTime, transactionAmount, paymentDetail, transactionBooleanValues, backdatedTxnsAllowedTill);
         withdrawal.updateExternalId(externalId);
         this.savingsAccountTransactionRepository.save(withdrawal);
 
@@ -424,6 +509,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         boolean isGsim = false;
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed("transactionDate");
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transactionTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed("transactionAmount");
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
 
@@ -435,7 +521,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
 
         if (account.getGsim() != null) {
             isGsim = true;
@@ -453,7 +539,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final SavingsTransactionBooleanValues transactionBooleanValues = new SavingsTransactionBooleanValues(isAccountTransfer,
                 isRegularTransaction, isApplyWithdrawFee, isInterestTransfer, isWithdrawBalance, isForceWithdrawal);
         final SavingsAccountTransaction withdrawal = this.savingsAccountDomainService.handleWithdrawal(account, fmt, transactionDate,
-                transactionAmount, paymentDetail, transactionBooleanValues, backdatedTxnsAllowedTill);
+                transactionTime, transactionAmount, paymentDetail, transactionBooleanValues, backdatedTxnsAllowedTill);
         withdrawal.updateExternalId(externalId);
         this.savingsAccountTransactionRepository.save(withdrawal);
 
@@ -517,7 +603,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final Integer financialYearBeginningMonth = this.configurationDomainService.retrieveFinancialYearBeginningMonth();
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
         checkClientOrGroupActive(account);
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
@@ -532,8 +618,9 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         boolean isInterestTransfer = false;
         final LocalDate postInterestOnDate = null;
         boolean postReversals = false;
-        account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill, postReversals);
+        this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today, isInterestTransfer,
+                isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill,
+                postReversals);
 
         if (backdatedTxnsAllowedTill) {
             this.savingsAccountTransactionRepository.saveAll(account.getSavingsAccountTransactionsWithPivotConfig());
@@ -562,7 +649,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
         checkClientOrGroupActive(account);
 
         this.savingsAccountTransactionDataValidator.validateTransactionWithPivotDate(transactionDate, account);
@@ -708,13 +795,13 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                     isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill,
                     savingsAccountData);
 
-            if (!backdatedTxnsAllowedTill) {
-                List<SavingsAccountTransactionData> transactions = savingsAccountData.getSavingsAccountTransactionData();
-                for (SavingsAccountTransactionData accountTransaction : transactions) {
-                    if (accountTransaction.getId() == null) {
-                        savingsAccountData.setNewSavingsAccountTransactionData(accountTransaction);
-                        selectAccountId(accountTransaction, savingsAccountData);
-                    }
+            // the job books journal entries for these new postings from the accounts chosen here,
+            // with or without the pivot date configuration
+            List<SavingsAccountTransactionData> transactions = savingsAccountData.getSavingsAccountTransactionData();
+            for (SavingsAccountTransactionData accountTransaction : transactions) {
+                if (accountTransaction.getId() == null) {
+                    savingsAccountData.setNewSavingsAccountTransactionData(accountTransaction);
+                    selectAccountId(accountTransaction, savingsAccountData);
                 }
             }
             savingsAccountData.setExistingTransactionIds(existingTransactionIds);
@@ -726,23 +813,17 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     public void selectAccountId(SavingsAccountTransactionData accountTransaction, SavingsAccountData savingsAccountData) {
         SavingsAccountTransactionType transactionType = SavingsAccountTransactionType
                 .fromInt(accountTransaction.getTransactionType().getId().intValue());
+        // cash-based products have no payable or receivable mappings: interest goes straight to expense or income
+        boolean cashBased = savingsAccountData.isCashBasedAccountingEnabledOnSavingsProduct();
+        // interest postings are booked from SavingsInterestPostingLegs, the rules the accounting processors use
         if (transactionType.isOverDraftInterestPosting()) {
             if (MathUtil.isGreaterThanZero(accountTransaction.getRunningBalance())) {
                 accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForSavingsControl());
-                accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForInterestReceivable());
             } else {
                 accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForOverdraftPorfolio());
-                accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForInterestReceivable());
             }
-        } else if (Boolean.TRUE.equals(savingsAccountData.isCashBasedAccountingEnabledOnSavingsProduct())) {
-            // Cash-based: DR Interest on Savings (expense), CR Savings Control — same as
-            // CashBasedAccountingProcessorForSavings
-            accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForInterestOnSavings());
-            accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForSavingsControl());
-        } else {
-            // Accrual: DR Interest Payable, CR Savings Control
-            accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForInterestPayable());
-            accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForSavingsControl());
+            accountTransaction.setAccountCredit(cashBased ? savingsAccountData.getGlAccountIdForIncomeFromInterest()
+                    : savingsAccountData.getGlAccountIdForInterestReceivable());
         }
     }
 
@@ -752,7 +833,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
         final boolean isBulk = command.booleanPrimitiveValueOfParameterNamed("isBulk");
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
 
         final SavingsAccountTransaction savingsAccountTransaction = this.savingsAccountTransactionRepository
                 .findOneByIdAndSavingsAccountId(transactionId, savingsId);
@@ -761,7 +842,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         }
 
         if (!allowAccountTransferModification
-                && this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)) {
+                && (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)
+                        || clientTransactionRepository.existsByFundingSavingsTransactionId(transactionId))) {
             throw new PlatformServiceUnavailableException("error.msg.saving.account.transfer.transaction.update.not.allowed",
                     "Savings account transaction:" + transactionId + " update not allowed as it involves in account transfer",
                     transactionId);
@@ -781,6 +863,16 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         if (isBulk) {
             String transactionRefNo = savingsAccountTransaction.getRefNo();
             savingsAccountTransactions = this.savingsAccountTransactionRepository.findByRefNo(transactionRefNo);
+            if (!allowAccountTransferModification) {
+                for (SavingsAccountTransaction transaction : savingsAccountTransactions) {
+                    if (clientTransactionRepository.existsByFundingSavingsTransactionId(transaction.getId())) {
+                        throw new PlatformServiceUnavailableException(
+                                "error.msg.saving.account.transfer.transaction.update.not.allowed", "Savings account transaction:"
+                                        + transaction.getId() + " update not allowed as it involves in account transfer",
+                                transaction.getId());
+                    }
+                }
+            }
             reversal = this.savingsAccountDomainService.handleReversal(account, savingsAccountTransactions, backdatedTxnsAllowedTill);
         } else {
             reversal = this.savingsAccountDomainService.handleReversal(account, Collections.singletonList(savingsAccountTransaction),
@@ -803,7 +895,9 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final boolean isSavingsInterestPostingAtCurrentPeriodEnd = this.configurationDomainService
                 .isSavingsInterestPostingAtCurrentPeriodEnd();
         final Integer financialYearBeginningMonth = this.configurationDomainService.retrieveFinancialYearBeginningMonth();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        // Account transfer reversals are side effects of an action already checked on the triggering account
+        final SavingsAccount account = allowAccountTransferModification ? this.savingAccountAssembler.assembleFrom(savingsId, false)
+                : this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         updateExistingTransactionsDetails(account, existingTransactionIds, existingReversedTransactionIds);
@@ -818,7 +912,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                 account);
 
         if (!allowAccountTransferModification
-                && this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)) {
+                && (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)
+                        || clientTransactionRepository.existsByFundingSavingsTransactionId(transactionId))) {
             throw new PlatformServiceUnavailableException("error.msg.saving.account.transfer.transaction.update.not.allowed",
                     "Savings account transaction:" + transactionId + " update not allowed as it involves in account transfer",
                     transactionId);
@@ -851,8 +946,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
             savingsAccountPostInterestService.postInterest(account, mc, today, isInterestTransfer,
                     isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, false, postReversals);
         } else {
-            account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                    financialYearBeginningMonth, postInterestOnDate, false, postReversals);
+            this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today, isInterestTransfer,
+                    isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, false, postReversals);
         }
         List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions = null;
         if (account.getOnHoldFunds().compareTo(BigDecimal.ZERO) > 0) {
@@ -891,7 +986,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
             throw new TransactionUpdateNotAllowedException(savingsId, transactionId);
         }
 
-        if (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)) {
+        if (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)
+                || clientTransactionRepository.existsByFundingSavingsTransactionId(transactionId)) {
             throw new PlatformServiceUnavailableException("error.msg.saving.account.transfer.transaction.update.not.allowed",
                     "Savings account transaction:" + transactionId + " update not allowed as it involves in account transfer",
                     transactionId);
@@ -901,7 +997,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         final LocalDate today = DateUtils.getBusinessLocalDate();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
 
         if (account.isNotActive()) {
             throwValidationForActiveStatus(SavingsApiConstants.adjustTransactionAction);
@@ -909,6 +1005,16 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         if (!account.allowModify()) {
             throw new PlatformServiceUnavailableException("error.msg.saving.account.transaction.update.not.allowed",
                     "Savings account transaction:" + transactionId + " update not allowed for this savings type", transactionId);
+        }
+
+        // Adjusting a transaction replaces it with a new one of the same type, so the account's blocked sub-status has
+        // to be honoured here the same way handleWithdrawal and handleDeposit honour it: the status checks above read
+        // the status, and the block is a sub-status, so a blocked account is still active. See FINERACT-3388.
+        account.validateForAccountBlock();
+        if (savingsAccountTransaction.isDeposit()) {
+            account.validateForCreditBlock();
+        } else {
+            account.validateForDebitBlock();
         }
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
@@ -918,6 +1024,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final Locale locale = command.extractLocale();
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(locale);
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(SavingsApiConstants.transactionDateParamName);
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transactionTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed(SavingsApiConstants.transactionAmountParamName);
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
         final Map<String, Object> changes = new LinkedHashMap<>();
@@ -928,12 +1035,14 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         // for undo withdrawal fee
         undoWithdrawalFee(account, savingsAccountTransaction);
+        account.updateSavingsAccountSummary(
+                SavingsAccountTransactionSummaryWrapper.calculateSummaryTotals(account.getCurrency(), account.getTransactions()));
 
         SavingsAccountTransaction transaction = null;
         boolean isInterestTransfer = false;
         Integer accountType = null;
-        final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionAmount,
-                paymentDetail, null, accountType);
+        final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionTime,
+                transactionAmount, paymentDetail, null, accountType);
         UUID refNo = UUID.randomUUID();
         if (savingsAccountTransaction.isDeposit()) {
             transaction = account.deposit(transactionDTO, false, relaxingDaysConfigForPivotDate, refNo.toString());
@@ -949,8 +1058,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
             savingsAccountPostInterestService.postInterest(account, mc, today, isInterestTransfer,
                     isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, false, postReversals);
         } else {
-            account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                    financialYearBeginningMonth, postInterestOnDate, false, postReversals);
+            this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today, isInterestTransfer,
+                    isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, false, postReversals);
         }
         List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions = null;
         if (account.getOnHoldFunds().compareTo(BigDecimal.ZERO) > 0) {
@@ -988,7 +1097,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
             return;
         }
         for (final SavingsAccountTransaction transaction : this.savingsAccountTransactionRepository.findByRefNo(withdrawal.getRefNo())) {
-            if (account.getId().equals(transaction.getSavingsAccount().getId()) && transaction.isWithdrawalFeeAndNotReversed()) {
+            if (account.getId().equals(transaction.getSavingsAccount().getId())
+                    && (transaction.isWithdrawalFeeAndNotReversed() || transaction.isOverdraftFeeChargeAndNotReversed())) {
                 account.undoTransaction(transaction.getId());
             }
         }
@@ -1047,7 +1157,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     public CommandProcessingResult close(final Long savingsId, final JsonCommand command) {
         final AppUser user = this.context.authenticatedUser();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         this.savingsAccountTransactionDataValidator.validateClosing(command, account);
 
         final boolean isLinkedWithAnyActiveLoan = this.accountAssociationsReadPlatformService.isLinkedWithAnyActiveAccount(savingsId);
@@ -1139,7 +1249,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         validateTransactionsForTransfer(savingsAccount, transferDate);
 
         final Integer financialYearBeginningMonth = this.configurationDomainService.retrieveFinancialYearBeginningMonth();
-        this.savingAccountAssembler.setHelpers(savingsAccount);
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         updateExistingTransactionsDetails(savingsAccount, existingTransactionIds, existingReversedTransactionIds);
@@ -1152,8 +1261,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         boolean isInterestTransfer = false;
         LocalDate postInterestOnDate = null;
         boolean postReversals = false;
-        savingsAccount.calculateInterestUsing(mc, transferDate, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                financialYearBeginningMonth, postInterestOnDate, false, postReversals);
+        this.savingsAccountInterestCalculationService.calculateInterestUsing(savingsAccount, mc, transferDate, isInterestTransfer,
+                isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, false, postReversals);
 
         this.savingsAccountTransactionRepository.save(newTransferTransaction);
         this.savingAccountRepositoryWrapper.saveAndFlush(savingsAccount);
@@ -1170,7 +1279,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final boolean isSavingsInterestPostingAtCurrentPeriodEnd = this.configurationDomainService
                 .isSavingsInterestPostingAtCurrentPeriodEnd();
         final Integer financialYearBeginningMonth = this.configurationDomainService.retrieveFinancialYearBeginningMonth();
-        this.savingAccountAssembler.setHelpers(savingsAccount);
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         updateExistingTransactionsDetails(savingsAccount, existingTransactionIds, existingReversedTransactionIds);
@@ -1183,8 +1291,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         boolean isInterestTransfer = false;
         LocalDate postInterestOnDate = null;
         boolean postReversals = false;
-        savingsAccount.calculateInterestUsing(mc, transferDate, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                financialYearBeginningMonth, postInterestOnDate, false, postReversals);
+        this.savingsAccountInterestCalculationService.calculateInterestUsing(savingsAccount, mc, transferDate, isInterestTransfer,
+                isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, false, postReversals);
 
         this.savingsAccountTransactionRepository.save(withdrawtransferTransaction);
         this.savingAccountRepositoryWrapper.saveAndFlush(savingsAccount);
@@ -1196,7 +1304,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
     @Override
     public void rejectSavingsTransfer(final SavingsAccount savingsAccount) {
-        this.savingAccountAssembler.setHelpers(savingsAccount);
         savingsAccount.setStatus(SavingsAccountStatusType.TRANSFER_ON_HOLD.getValue());
         this.savingAccountRepositoryWrapper.save(savingsAccount);
     }
@@ -1209,7 +1316,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final boolean isSavingsInterestPostingAtCurrentPeriodEnd = this.configurationDomainService
                 .isSavingsInterestPostingAtCurrentPeriodEnd();
         final Integer financialYearBeginningMonth = this.configurationDomainService.retrieveFinancialYearBeginningMonth();
-        this.savingAccountAssembler.setHelpers(savingsAccount);
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         updateExistingTransactionsDetails(savingsAccount, existingTransactionIds, existingReversedTransactionIds);
@@ -1225,8 +1331,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final MathContext mc = MathContext.DECIMAL64;
         LocalDate postInterestOnDate = null;
         boolean postReversals = false;
-        savingsAccount.calculateInterestUsing(mc, transferDate, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                financialYearBeginningMonth, postInterestOnDate, false, postReversals);
+        this.savingsAccountInterestCalculationService.calculateInterestUsing(savingsAccount, mc, transferDate, isInterestTransfer,
+                isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, false, postReversals);
 
         this.savingsAccountTransactionRepository.save(acceptTransferTransaction);
         this.savingAccountRepositoryWrapper.saveAndFlush(savingsAccount);
@@ -1247,7 +1353,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final Long savingsAccountId = command.getSavingsId();
         this.savingsAccountChargeDataValidator.validateAdd(command.json());
 
-        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFrom(savingsAccountId, false);
+        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         checkClientOrGroupActive(savingsAccount);
 
         final Locale locale = command.extractLocale();
@@ -1266,7 +1372,9 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                     .failWithCodeNoParameterAddedToErrorCode(
                             "charge.due.date.is.invalid.for." + ChargeTimeType.fromInt(chargeTimeType).getCode());
         }
-        final SavingsAccountCharge savingsAccountCharge = SavingsAccountCharge.createNewFromJson(savingsAccount, chargeDefinition, command);
+        final SavingsAccountCharge savingsAccountCharge = SavingsAccountCharge.createNew(savingsAccount, chargeDefinition,
+                command.bigDecimalValueOfParameterNamed(amountParamName), dueAsOfDateParam,
+                command.extractMonthDayNamed(feeOnMonthDayParamName), command.integerValueOfParameterNamed(feeIntervalParamName));
 
         validateChargeAmountNotZero(savingsAccountCharge, dataValidationErrors);
 
@@ -1318,13 +1426,13 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         // SavingsAccount Charge entity
         final Long savingsChargeId = command.entityId();
 
-        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFrom(savingsAccountId, false);
+        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         checkClientOrGroupActive(savingsAccount);
 
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository.findOneWithNotFoundDetection(savingsChargeId,
                 savingsAccountId);
 
-        final Map<String, Object> changes = savingsAccountCharge.update(command);
+        final Map<String, Object> changes = updateSavingsAccountCharge(savingsAccountCharge, command);
 
         if (savingsAccountCharge.getDueDate() != null) {
             final Locale locale = command.extractLocale();
@@ -1362,6 +1470,35 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                 .build();
     }
 
+    Map<String, Object> updateSavingsAccountCharge(final SavingsAccountCharge savingsAccountCharge, final JsonCommand command) {
+        final Map<String, Object> actualChanges = new LinkedHashMap<>(7);
+        final String localeAsInput = command.locale();
+
+        if (command.isChangeInLocalDateParameterNamed(dueAsOfDateParamName, savingsAccountCharge.getDueDate())) {
+            actualChanges.put(dueAsOfDateParamName, command.stringValueOfParameterNamed(dueAsOfDateParamName));
+            actualChanges.put(dateFormatParamName, command.dateFormat());
+            actualChanges.put(localeParamName, localeAsInput);
+            savingsAccountCharge.updateDueDate(command.localDateValueOfParameterNamed(dueAsOfDateParamName));
+        }
+
+        if (command.hasParameter(feeOnMonthDayParamName)) {
+            final MonthDay monthDay = command.extractMonthDayNamed(feeOnMonthDayParamName);
+            if (savingsAccountCharge.updateFeeOnMonthDay(monthDay)) {
+                actualChanges.put(feeOnMonthDayParamName, command.stringValueOfParameterNamed(feeOnMonthDayParamName));
+                actualChanges.put(localeParamName, localeAsInput);
+            }
+        }
+
+        if (command.isChangeInBigDecimalParameterNamed(amountParamName, savingsAccountCharge.amount())) {
+            final BigDecimal amount = command.bigDecimalValueOfParameterNamed(amountParamName);
+            actualChanges.put(amountParamName, amount);
+            actualChanges.put(localeParamName, localeAsInput);
+            savingsAccountCharge.updateAmount(amount);
+        }
+
+        return actualChanges;
+    }
+
     @Transactional
     @Override
     public CommandProcessingResult waiveCharge(final Long savingsAccountId, final Long savingsAccountChargeId) {
@@ -1376,6 +1513,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         // Get Savings account from savings charge
         final SavingsAccount account = savingsAccountCharge.savingsAccount();
+        this.context.validateAccessRights(account.office().getHierarchy());
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
 
@@ -1403,8 +1541,9 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                     postReversals);
         } else {
             final LocalDate today = DateUtils.getBusinessLocalDate();
-            account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                    financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill, postReversals);
+            this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today, isInterestTransfer,
+                    isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill,
+                    postReversals);
         }
 
         List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions = null;
@@ -1438,7 +1577,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
             @SuppressWarnings("unused") final JsonCommand command) {
         this.context.authenticatedUser();
 
-        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFrom(savingsAccountId, false);
+        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         checkClientOrGroupActive(savingsAccount);
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository
                 .findOneWithNotFoundDetection(savingsAccountChargeId, savingsAccountId);
@@ -1467,6 +1606,14 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository
                 .findOneWithNotFoundDetection(savingsAccountChargeId, savingsAccountId);
+        this.context.validateAccessRights(savingsAccountCharge.savingsAccount().office().getHierarchy());
+
+        // Paying a charge posts a PAY_CHARGE transaction, which is a debit, so the account's blocked sub-status has to
+        // be honoured here the same way handleWithdrawal honours it. Only the caller-driven command is guarded: the
+        // batch that pays due charges goes through payCharge(SavingsAccountCharge, ..) directly. See FINERACT-3350.
+        final SavingsAccount accountToDebit = savingsAccountCharge.savingsAccount();
+        accountToDebit.validateForAccountBlock();
+        accountToDebit.validateForDebitBlock();
 
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
@@ -1519,7 +1666,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Override
-    public void applyChargeDue(final Long savingsAccountChargeId, final Long accountId) {
+    public LocalDate applyChargeDue(final Long savingsAccountChargeId, final Long accountId) {
         // always use current date as transaction date for batch job
         final LocalDate transactionDate = DateUtils.getBusinessLocalDate();
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository
@@ -1527,9 +1674,93 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd MM yyyy").withZone(DateUtils.getDateTimeZoneOfTenant());
 
-        while (savingsAccountCharge.isNotFullyPaid() && DateUtils.isBefore(savingsAccountCharge.getDueDate(), transactionDate)) {
+        if (isDue(savingsAccountCharge, transactionDate)) {
             payCharge(savingsAccountCharge, transactionDate, savingsAccountCharge.amoutOutstanding(), fmt, false);
         }
+        return isDue(savingsAccountCharge, transactionDate) ? savingsAccountCharge.getDueDate() : null;
+    }
+
+    @Transactional
+    @Override
+    public void applyChargeDue(final SavingsAccount account, final SavingsAccountCharge charge) {
+        assertBelongsTo(account, charge);
+        // Same rule as the id-based variant: the batch pays on the business date, every instalment that fell due.
+        final LocalDate transactionDate = DateUtils.getBusinessLocalDate();
+        final DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd MM yyyy").withZone(DateUtils.getDateTimeZoneOfTenant());
+        LocalDate lastPaidDueDate = null;
+        while (isDue(charge, transactionDate)) {
+            final LocalDate dueDate = charge.getDueDate();
+            assertDueDateAdvanced(charge, dueDate, lastPaidDueDate);
+            if (!hasBalanceFor(account, charge.amoutOutstanding(), transactionDate)) {
+                log.warn("Skipped due savings charge {} of account {}, instalment due {}: insufficient balance", charge.getId(),
+                        account.getId(), dueDate);
+                return;
+            }
+            payCharge(charge, transactionDate, charge.amoutOutstanding(), fmt, false);
+            lastPaidDueDate = dueDate;
+        }
+    }
+
+    @Transactional
+    @Override
+    public void applyAnnualFee(final SavingsAccount account, final SavingsAccountCharge charge) {
+        assertBelongsTo(account, charge);
+        // Same rule as the id-based variant: each missed instalment is paid as of its own due date.
+        final LocalDate currentDate = DateUtils.getBusinessLocalDate();
+        final DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd MM yyyy").withZone(DateUtils.getDateTimeZoneOfTenant());
+        LocalDate lastPaidDueDate = null;
+        while (DateUtils.isBefore(charge.getDueDate(), currentDate)) {
+            final LocalDate dueDate = charge.getDueDate();
+            assertDueDateAdvanced(charge, dueDate, lastPaidDueDate);
+            if (!hasBalanceFor(account, charge.amount(), dueDate)) {
+                log.warn("Skipped annual fee {} of account {}, instalment due {}: insufficient balance", charge.getId(), account.getId(),
+                        dueDate);
+                return;
+            }
+            payCharge(charge, dueDate, charge.amount(), fmt, false);
+            lastPaidDueDate = dueDate;
+        }
+    }
+
+    // Identity on purpose: the charge must point at the very account instance the caller holds
+    @SuppressWarnings("ReferenceEquality")
+    private void assertBelongsTo(final SavingsAccount account, final SavingsAccountCharge charge) {
+        // payCharge(..) works on charge.savingsAccount(): it has to be the very instance the caller holds, otherwise
+        // the
+        // payment would land on a second copy of the account, which is what this variant exists to avoid.
+        if (charge.savingsAccount() != account) {
+            throw new IllegalArgumentException(
+                    "Savings charge " + charge.getId() + " does not belong to the given savings account " + account.getId());
+        }
+    }
+
+    private void assertDueDateAdvanced(final SavingsAccountCharge charge, final LocalDate dueDate, final LocalDate lastPaidDueDate) {
+        if (lastPaidDueDate != null && !DateUtils.isAfter(dueDate, lastPaidDueDate)) {
+            throw new IllegalStateException(
+                    "Savings charge " + charge.getId() + " instalment due date did not advance beyond " + lastPaidDueDate);
+        }
+    }
+
+    /**
+     * The affordability check payCharge(..) itself runs before it touches the account, done up front so an unaffordable
+     * charge can be skipped without leaving a half-applied payment on the managed entity. Rejections raised once the
+     * payment is applied (minimum balance, held funds) still propagate: inside the caller's transaction they cannot be
+     * undone, so the account's COB has to fail rather than commit them.
+     */
+    private boolean hasBalanceFor(final SavingsAccount account, final BigDecimal amount, final LocalDate transactionDate) {
+        final List<SavingsAccountTransaction> lastTransaction = this.savingsAccountTransactionRepository
+                .findBySavingsAccountIdAndLessThanDateOfAndReversedIsFalse(account.getId(), transactionDate,
+                        PageRequest.of(0, 1, Sort.by("dateOf", "id").descending()));
+        try {
+            account.validateAccountBalanceDoesNotViolateOverdraft(lastTransaction, amount);
+            return true;
+        } catch (final InsufficientAccountBalanceException e) {
+            return false;
+        }
+    }
+
+    private boolean isDue(final SavingsAccountCharge charge, final LocalDate transactionDate) {
+        return charge.isNotFullyPaid() && DateUtils.isBefore(charge.getDueDate(), transactionDate);
     }
 
     private SavingsAccountTransaction payCharge(final SavingsAccountCharge savingsAccountCharge, final LocalDate transactionDate,
@@ -1540,7 +1771,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         // Get Savings account from savings charge
         final SavingsAccount account = savingsAccountCharge.savingsAccount();
-        this.savingAccountAssembler.assignSavingAccountHelpers(account);
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         Pageable sortedByDateAndIdDesc = PageRequest.of(0, 1, Sort.by("dateOf", "id").descending());
@@ -1564,8 +1794,9 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                     postReversals);
         } else {
             final LocalDate today = DateUtils.getBusinessLocalDate();
-            account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                    financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill, postReversals);
+            this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today, isInterestTransfer,
+                    isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill,
+                    postReversals);
         }
         List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions = null;
 
@@ -1616,11 +1847,10 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         this.context.authenticatedUser();
 
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
+
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository
                 .findOneWithNotFoundDetection(savingsAccountChargeId, savingsAccountId);
-
-        final SavingsAccount account = savingsAccountCharge.savingsAccount();
-        this.savingAccountAssembler.assignSavingAccountHelpers(account);
 
         final LocalDate inactivationOnDate = DateUtils.getBusinessLocalDate();
 
@@ -1674,11 +1904,10 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                 .build();
     }
 
+    // SavingsAccount undoes a recurring fee's payments latest first by id; getTransactions() is ordered by date, and a
+    // payment can be backdated
     private SavingsAccountTransaction getLastChargePayment(final List<SavingsAccountTransaction> chargePayments) {
-        if (!CollectionUtils.isEmpty(chargePayments)) {
-            return chargePayments.get(chargePayments.size() - 1);
-        }
-        return null;
+        return chargePayments.stream().max(Comparator.comparing(SavingsAccountTransaction::getId)).orElse(null);
     }
 
     @Transactional
@@ -1691,7 +1920,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         Staff toSavingsOfficer = null;
         this.fromApiJsonDeserializer.validateForAssignSavingsOfficer(command.json());
 
-        final SavingsAccount savingsForUpdate = this.savingAccountRepositoryWrapper.findOneWithNotFoundDetection(savingsAccountId);
+        final SavingsAccount savingsForUpdate = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         final Long fromSavingsOfficerId = command.longValueOfParameterNamed("fromSavingsOfficerId");
         final Long toSavingsOfficerId = command.longValueOfParameterNamed("toSavingsOfficerId");
         final LocalDate dateOfSavingsOfficerAssignment = command.localDateValueOfParameterNamed("assignmentDate");
@@ -1731,7 +1960,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final Map<String, Object> actualChanges = new LinkedHashMap<>(5);
         this.fromApiJsonDeserializer.validateForUnAssignSavingsOfficer(command.json());
 
-        final SavingsAccount savingsForUpdate = this.savingAccountRepositoryWrapper.findOneWithNotFoundDetection(savingsAccountId);
+        final SavingsAccount savingsForUpdate = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         if (savingsForUpdate.getSavingsOfficer() == null) {
             throw new SavingsOfficerUnassignmentException(savingsAccountId);
         }
@@ -1756,7 +1985,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     @Override
     public CommandProcessingResult modifyWithHoldTax(Long savingsAccountId, JsonCommand command) {
         final Map<String, Object> actualChanges = new HashMap<>(1);
-        final SavingsAccount savingsForUpdate = this.savingAccountRepositoryWrapper.findOneWithNotFoundDetection(savingsAccountId);
+        final SavingsAccount savingsForUpdate = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         if (command.isChangeInBooleanParameterNamed(withHoldTaxParamName, savingsForUpdate.withHoldTax())) {
             final boolean newValue = command.booleanPrimitiveValueOfParameterNamed(withHoldTaxParamName);
             actualChanges.put(withHoldTaxParamName, newValue);
@@ -1784,6 +2013,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         updateExistingTransactionsDetails(account, existingTransactionIds, existingReversedTransactionIds);
         account.setSubStatusInactive(false);
+        account.updateSavingsAccountSummary(
+                SavingsAccountTransactionSummaryWrapper.calculateSummaryTotals(account.getCurrency(), account.getTransactions()));
         this.savingAccountRepositoryWrapper.saveAndFlush(account);
         postJournalEntries(account, existingTransactionIds, existingReversedTransactionIds, false);
     }
@@ -1802,6 +2033,8 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         updateExistingTransactionsDetails(account, existingTransactionIds, existingReversedTransactionIds);
         account.escheat(appuserRepository.fetchSystemUser());
+        account.updateSavingsAccountSummary(
+                SavingsAccountTransactionSummaryWrapper.calculateSummaryTotals(account.getCurrency(), account.getTransactions()));
         this.savingAccountRepositoryWrapper.saveAndFlush(account);
         postJournalEntries(account, existingTransactionIds, existingReversedTransactionIds, false);
     }
@@ -1842,7 +2075,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         this.context.authenticatedUser();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         checkClientOrGroupActive(account);
 
         final Map<String, Object> changes = account.block();
@@ -1869,7 +2102,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     public CommandProcessingResult unblockAccount(final Long savingsId) {
         this.context.authenticatedUser();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         checkClientOrGroupActive(account);
 
         final Map<String, Object> changes = account.unblock();
@@ -1896,7 +2129,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
 
         final AppUser submittedBy = this.context.authenticatedUser();
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(transactionDateParamName);
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
         final boolean lienAllowed = command.booleanPrimitiveValueOfParameterNamed(lienAllowedParamName);
@@ -1906,11 +2139,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final BigDecimal amount = command.bigDecimalValueOfParameterNamed(transactionAmountParamName);
 
         Money runningBalance = Money.of(account.getCurrency(), account.getAccountBalance());
-        if (account.getSavingsHoldAmount() != null) {
-            runningBalance = runningBalance.minus(account.getSavingsHoldAmount()).minus(amount);
-        } else {
-            runningBalance = runningBalance.minus(amount);
-        }
 
         this.savingsAccountTransactionDataValidator.validateHoldAndAssembleForm(command.json(), account, submittedBy,
                 backdatedTxnsAllowedTill);
@@ -1962,16 +2190,10 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         transaction.updateExternalId(externalId);
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
         checkClientOrGroupActive(account);
 
         Money runningBalance = Money.of(account.getCurrency(), account.getAccountBalance());
-
-        Money savingsOnHold = Money.of(account.getCurrency(), account.getSavingsHoldAmount());
-
-        runningBalance = runningBalance.minus(savingsOnHold);
-
-        runningBalance = runningBalance.plus(transaction.getAmount());
         transaction.setRunningBalance(runningBalance);
 
         this.savingsAccountTransactionDataValidator.validateTransactionWithPivotDate(transaction.getTransactionDate(), account);
@@ -2002,7 +2224,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     public CommandProcessingResult blockCredits(final Long savingsId, final JsonCommand command) {
         this.context.authenticatedUser();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         checkClientOrGroupActive(account);
 
         final String reasonForBlock = command.stringValueOfParameterNamed(SavingsApiConstants.reasonForBlockParamName);
@@ -2029,7 +2251,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     public CommandProcessingResult unblockCredits(final Long savingsId) {
         this.context.authenticatedUser();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         checkClientOrGroupActive(account);
         account.updateReason(null);
         final Map<String, Object> changes = account.unblockCredits();
@@ -2052,7 +2274,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     public CommandProcessingResult blockDebits(final Long savingsId, final JsonCommand command) {
         this.context.authenticatedUser();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         checkClientOrGroupActive(account);
 
         final String reasonForBlock = command.stringValueOfParameterNamed(SavingsApiConstants.reasonForBlockParamName);
@@ -2079,7 +2301,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     public CommandProcessingResult unblockDebits(final Long savingsId) {
         this.context.authenticatedUser();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         checkClientOrGroupActive(account);
 
         account.updateReason(null);

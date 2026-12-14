@@ -2636,19 +2636,19 @@ Feature: LoanReAmortization - Part1
       | 1  | 31   | 01 February 2024 | 01 February 2024 | 83.57           | 16.43         | 0.58     | 0.0  | 0.0       | 17.01 | 17.01 | 0.0        | 0.0  | 0.0         |
       | 2  | 29   | 01 March 2024    | 15 March 2024    | 83.57           | 0.0           | 0.0      | 0.0  | 0.0       | 0.0   | 0.0   | 0.0        | 0.0  | 0.0         |
       | 3  | 31   | 01 April 2024    | 01 April 2024    | 62.86           | 20.71         | 0.61     | 0.0  | 0.0       | 21.32 | 21.32 | 0.0        | 0.0  | 0.0         |
-      | 4  | 30   | 01 May 2024      |                  | 41.95           | 20.91         | 0.41     | 0.0  | 0.0       | 21.32 | 13.29 | 13.29      | 0.0  | 8.03        |
+      | 4  | 30   | 01 May 2024      |                  | 41.95           | 20.91         | 0.41     | 0.0  | 0.0       | 21.32 | 13.3  | 13.3       | 0.0  | 8.02        |
       | 5  | 31   | 01 June 2024     |                  | 20.99           | 20.96         | 0.36     | 0.0  | 0.0       | 21.32 | 0.0   | 0.0        | 0.0  | 21.32       |
       | 6  | 30   | 01 July 2024     |                  | 0.0             | 20.99         | 0.24     | 0.0  | 0.0       | 21.23 | 0.0   | 0.0        | 0.0  | 21.23       |
     Then Loan Repayment schedule has the following data in Total row:
       | Principal due | Interest | Fees | Penalties | Due    | Paid  | In advance | Late | Outstanding |
-      | 100.0         | 2.2      | 0.0  | 0.0       | 102.2  | 51.62 | 13.29     | 0.0  | 50.58     |
+      | 100.0         | 2.2      | 0.0  | 0.0       | 102.2  | 51.63 | 13.3      | 0.0  | 50.57     |
     Then Loan Transactions tab has the following data:
       | Transaction date | Transaction Type       | Amount | Principal | Interest | Fees | Penalties | Loan Balance | Reverted | Replayed |
       | 01 January 2024  | Disbursement           | 100.0  | 0.0       | 0.0      | 0.0  | 0.0       | 100.0        | false    | false    |
       | 01 February 2024 | Repayment              | 17.01  | 16.43     | 0.58     | 0.0  | 0.0       | 83.57        | false    | false    |
       | 15 March 2024    | Re-amortize            | 17.01  | 16.52     | 0.49     | 0.0  | 0.0       | 0.0          | false    | false    |
       | 01 April 2024    | Merchant Issued Refund | 34.02  | 33.41     | 0.61     | 0.0  | 0.0       | 50.16        | false    | false    |
-      | 01 April 2024    | Interest Refund        | 0.59   | 0.59      | 0.0      | 0.0  | 0.0       | 49.57        | false    | false    |
+      | 01 April 2024    | Interest Refund        | 0.6    | 0.6       | 0.0      | 0.0  | 0.0       | 49.56        | false    | false    |
 # --- undo re-amortization transaction --- #
     When Admin undo Loan re-amortization transaction on current business date
     Then Loan Repayment schedule has 6 periods, with the following data for periods:
@@ -3250,3 +3250,26 @@ Feature: LoanReAmortization - Part1
     When Loan Pay-off is made on "15 March 2024"
     Then Loan is closed with zero outstanding balance and it's all installments have obligations met
 
+
+  @AdvancedPaymentAllocation
+  Scenario: Verify that re-amortization and undoing the re-amortization refresh the overdue amount of the loan
+    When Admin sets the business date to "01 January 2024"
+    When Admin creates a client with random data
+    When Admin set "LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION" loan product "DEFAULT" transaction type to "NEXT_INSTALLMENT" future installment allocation rule
+    When Admin creates a fully customized loan with the following data:
+      | LoanProduct                                      | submitted on date | with Principal | ANNUAL interest rate % | interest type | interest calculation period | amortization type  | loanTermFrequency | loanTermFrequencyType | repaymentEvery | repaymentFrequencyType | numberOfRepayments | graceOnPrincipalPayment | graceOnInterestPayment | interest free period | Payment strategy            |
+      | LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION | 01 January 2024   | 500            | 0                      | FLAT          | SAME_AS_REPAYMENT_PERIOD    | EQUAL_INSTALLMENTS | 45                | DAYS                  | 15             | DAYS                   | 3                  | 0                       | 0                      | 0                    | ADVANCED_PAYMENT_ALLOCATION |
+    And Admin successfully approves the loan on "01 January 2024" with "500" amount and expected disbursement date on "01 January 2024"
+    When Admin successfully disburse the loan on "01 January 2024" with "500" EUR transaction amount
+    When Admin sets the business date to "25 January 2024"
+    When Admin runs inline COB job for Loan
+#   --- the installment due on 16 January 2024 is overdue ---
+    Then Loan has 125 total overdue amount
+    When Admin creates a Loan re-amortization transaction on current business date
+#   --- its principal is moved to the installments due on 31 January and 15 February 2024, nothing is overdue ---
+    Then Loan has 0 total overdue amount
+    When Admin sets the business date to "26 January 2024"
+    When Admin undo Loan re-amortization transaction on current business date
+    Then Loan has 125 total overdue amount
+    When Loan Pay-off is made on "26 January 2024"
+    Then Loan is closed with zero outstanding balance and it's all installments have obligations met

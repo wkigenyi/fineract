@@ -28,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.codes.data.CodeValueData;
 import org.apache.fineract.infrastructure.codes.service.CodeValueReadPlatformService;
 import org.apache.fineract.infrastructure.core.component.FetcherRule;
+import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.address.data.AddressData;
 import org.apache.fineract.portfolio.address.filter.ClientAddressSearchParam;
@@ -45,7 +46,7 @@ public class AddressReadPlatformServiceImpl implements AddressReadPlatformServic
 
     private static final class AddFieldsMapper implements RowMapper<AddressData> {
 
-        public String schema() {
+        private String schema() {
             return "addr.id as id,client.id as client_id,addr.street as street,addr.address_line_1 as address_line_1,addr.address_line_2 as address_line_2,"
                     + "addr.address_line_3 as address_line_3,addr.town_village as town_village, addr.city as city,addr.county_district as county_district,"
                     + "addr.state_province_id as state_province_id, addr.country_id as country_id,addr.postal_code as postal_code,addr.latitude as latitude,"
@@ -72,9 +73,9 @@ public class AddressReadPlatformServiceImpl implements AddressReadPlatformServic
 
             final String county_district = rs.getString("county_district");
 
-            final long state_province_id = rs.getLong("state_province_id");
+            final Long state_province_id = JdbcSupport.getLong(rs, "state_province_id");
 
-            final long country_id = rs.getLong("country_id");
+            final Long country_id = JdbcSupport.getLong(rs, "country_id");
 
             final String postal_code = rs.getString("postal_code");
 
@@ -100,7 +101,7 @@ public class AddressReadPlatformServiceImpl implements AddressReadPlatformServic
 
     private static final class AddMapper implements RowMapper<AddressData> {
 
-        public String schema() {
+        private String schema() {
             return "cv2.code_value as addressType,ca.client_id as client_id,addr.id as id,ca.address_type_id as addresstyp,ca.is_active as is_active,addr.street as street,addr.address_line_1 as address_line_1,addr.address_line_2 as address_line_2,"
                     + "addr.address_line_3 as address_line_3,addr.town_village as town_village, addr.city as city,addr.county_district as county_district,"
                     + "addr.state_province_id as state_province_id,cv.code_value as state_name, addr.country_id as country_id,c.code_value as country_name,addr.postal_code as postal_code,addr.latitude as latitude,"
@@ -137,9 +138,9 @@ public class AddressReadPlatformServiceImpl implements AddressReadPlatformServic
 
             final String county_district = rs.getString("county_district");
 
-            final long state_province_id = rs.getLong("state_province_id");
+            final Long state_province_id = JdbcSupport.getLong(rs, "state_province_id");
 
-            final long country_id = rs.getLong("country_id");
+            final Long country_id = JdbcSupport.getLong(rs, "country_id");
 
             final String country_name = rs.getString("country_name");
 
