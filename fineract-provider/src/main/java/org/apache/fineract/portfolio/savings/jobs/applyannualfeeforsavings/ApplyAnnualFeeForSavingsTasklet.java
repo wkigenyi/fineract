@@ -26,6 +26,8 @@ import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountAnnualFeeData;
+import org.apache.fineract.portfolio.savings.exception.InsufficientAccountBalanceException;
+import org.apache.fineract.portfolio.savings.jobs.payduesavingscharges.PayDueSavingsChargesTasklet;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountChargeReadPlatformService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountWritePlatformService;
 import org.springframework.batch.core.scope.context.ChunkContext;
@@ -48,7 +50,16 @@ public class ApplyAnnualFeeForSavingsTasklet implements Tasklet {
         for (final SavingsAccountAnnualFeeData savingsAccountReference : annualFeeData) {
             try {
                 savingsAccountWritePlatformService.applyAnnualFee(savingsAccountReference.getId(), savingsAccountReference.getAccountId());
+            } catch (final InsufficientAccountBalanceException e) {
+                log.warn("Insufficient balance when applying annual fee for account {} (savings id {}, charge id {})",
+                        savingsAccountReference.getAccountNo(), savingsAccountReference.getAccountId(), savingsAccountReference.getId());
             } catch (final PlatformApiDataValidationException e) {
+                if (PayDueSavingsChargesTasklet.isSkippableInsufficientBalanceValidation(e)) {
+                    log.warn("Insufficient balance when applying annual fee for account {} (savings id {}, charge id {})",
+                            savingsAccountReference.getAccountNo(), savingsAccountReference.getAccountId(),
+                            savingsAccountReference.getId());
+                    continue;
+                }
                 final List<ApiParameterError> errors = e.getErrors();
                 for (final ApiParameterError error : errors) {
                     log.error("Apply annual fee failed for account: {} with message {}", savingsAccountReference.getAccountNo(), error);

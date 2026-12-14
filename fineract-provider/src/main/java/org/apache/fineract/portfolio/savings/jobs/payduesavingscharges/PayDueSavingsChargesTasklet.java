@@ -49,7 +49,7 @@ public class PayDueSavingsChargesTasklet implements Tasklet {
      * Non-overdraft accounts can fail balance checks via {@link PlatformApiDataValidationException} (negative balance
      * validation) rather than {@link InsufficientAccountBalanceException}; treat those as skippable for the batch job.
      */
-    static boolean isSkippableInsufficientBalanceValidation(final PlatformApiDataValidationException e) {
+    public static boolean isSkippableInsufficientBalanceValidation(final PlatformApiDataValidationException e) {
         final List<ApiParameterError> errors = e.getErrors();
         if (errors == null || errors.isEmpty()) {
             return false;

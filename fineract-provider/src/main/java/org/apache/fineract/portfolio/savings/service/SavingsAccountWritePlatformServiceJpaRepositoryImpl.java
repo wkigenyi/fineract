@@ -481,7 +481,11 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                 .build();
     }
 
-    @Transactional
+    /**
+     * Runs in its own transaction so that one account failing (e.g. insufficient balance) cannot mark the outer Spring
+     * Batch step transaction rollback-only and undo the fees applied to every other account.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Override
     public CommandProcessingResult applyAnnualFee(final Long savingsAccountChargeId, final Long accountId) {
         getAppUserIfPresent();
