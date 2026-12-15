@@ -60,11 +60,12 @@ class StandingInstructionUpdateDeleteTest extends FeignSavingsTestBase {
         final Long instructionId = createInstruction();
 
         final StandingInstructionUpdateResponse response = helper.updateStandingInstruction(instructionId,
-                new StandingInstructionUpdateRequest().recurrenceInterval(3).priority(1).allowPartialTransfer(true));
+                new StandingInstructionUpdateRequest().recurrenceInterval(3).priority(1).allowPartialTransfer(false));
 
         assertEquals(instructionId, response.getResourceId());
         // priority 1 is what the instruction was created with, so it is not a change
-        assertEquals(Map.of("recurrenceInterval", 3, "allowPartialTransfer", true), response.getChanges());
+        // bankayo: instructions are created with partial transfers allowed, so opting out is a change
+        assertEquals(Map.of("recurrenceInterval", 3, "allowPartialTransfer", false), response.getChanges());
         assertEquals(3, helper.getStandingInstructionById(instructionId).getRecurrenceInterval());
     }
 
