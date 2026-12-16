@@ -286,7 +286,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     public CommandProcessingResult approveShareAccount(Long accountId, JsonCommand jsonCommand) {
 
         try {
-            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneLockedInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndApprove(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -359,7 +359,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult rejectShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneLockedInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndReject(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.saveAndFlush(account);
@@ -397,7 +397,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult undoApproveShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneLockedInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndUndoApprove(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -408,6 +408,11 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
                     this.noteRepository.save(note);
                 }
             }
+
+            // bankayo: give back the money that approval withdrew from savings. The account was never active, so the
+            // only
+            // transfers it has are the payments for its approved shares.
+            this.accountTransfersWritePlatformService.reverseAllTransactions(accountId, PortfolioAccountType.SHARES);
 
             Set<ShareAccountTransaction> transactions = account.getShareAccountTransactions();
             ArrayList<Long> journalEntryTransactions = new ArrayList<>();
@@ -458,7 +463,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     public CommandProcessingResult approveAdditionalShares(Long accountId, JsonCommand jsonCommand) {
 
         try {
-            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneLockedInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndApproveAddtionalShares(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.saveAndFlush(account);
@@ -524,7 +529,7 @@ public class ShareAccountWritePlatformServiceJpaRepositoryImpl implements ShareA
     @Override
     public CommandProcessingResult rejectAdditionalShares(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneLockedInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndRejectAddtionalShares(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.saveAndFlush(account);

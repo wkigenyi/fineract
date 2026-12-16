@@ -34,6 +34,10 @@ public interface AccountTransferRepository
     @Query("select att from AccountTransferTransaction att where (att.accountTransferDetails.fromLoanAccount.id= :accountNumber or att.accountTransferDetails.toLoanAccount.id=:accountNumber) and att.reversed=false order by att.id desc")
     List<AccountTransferTransaction> findAllByLoanId(@Param("accountNumber") Long accountNumber);
 
+    // bankayo: transfers that paid for shares from savings or paid redeemed shares into savings
+    @Query("select att from AccountTransferTransaction att where (att.accountTransferDetails.fromShareAccount.id= :accountNumber or att.accountTransferDetails.toShareAccount.id=:accountNumber) and att.reversed=false order by att.id desc")
+    List<AccountTransferTransaction> findAllByShareAccountId(@Param("accountNumber") Long accountNumber);
+
     @Query("select att from AccountTransferTransaction att where att.toLoanTransaction.id= :loanTransactionId and att.reversed=false")
     AccountTransferTransaction findByToLoanTransactionId(@Param("loanTransactionId") Long loanTransactionId);
 

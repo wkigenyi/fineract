@@ -24,6 +24,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.accounting.closure.domain.GLClosure;
 import org.apache.fineract.accounting.common.AccountingConstants.CashAccountsForShares;
+import org.apache.fineract.accounting.common.AccountingConstants.FinancialActivity;
 import org.apache.fineract.accounting.journalentry.data.ChargePaymentDTO;
 import org.apache.fineract.accounting.journalentry.data.SharesDTO;
 import org.apache.fineract.accounting.journalentry.data.SharesTransactionDTO;
@@ -72,16 +73,20 @@ public class CashBasedAccountingProcessorForShares implements AccountingProcesso
     public void createJournalEntriesForRedeem(final Long shareAccountId, final Long shareProductId, final String currencyCode,
             final SharesTransactionDTO transactionDTO, final LocalDate transactionDate, final String transactionId, final Office office,
             final Long paymentTypeId, final BigDecimal amount, final BigDecimal chargeAmount, final List<ChargePaymentDTO> feePayments) {
-        final Integer creditAccountType = transactionDTO.isUseSavings() ? CashAccountsForShares.SHARES_SUSPENSE.getValue()
-                : CashAccountsForShares.SHARES_REFERENCE.getValue();
+        if (transactionDTO.isUseSavings()) {
+            createJournalEntriesForRedeemToSavings(shareAccountId, shareProductId, currencyCode, transactionDate, transactionId, office,
+                    paymentTypeId, amount, chargeAmount, feePayments);
+            return;
+        }
         if (chargeAmount == null || chargeAmount.compareTo(BigDecimal.ZERO) <= 0) {
             this.helper.createJournalEntriesForShares(office, currencyCode, CashAccountsForShares.SHARES_EQUITY.getValue(),
-                    creditAccountType, shareProductId, paymentTypeId, shareAccountId, transactionId, transactionDate, amount);
+                    CashAccountsForShares.SHARES_REFERENCE.getValue(), shareProductId, paymentTypeId, shareAccountId, transactionId,
+                    transactionDate, amount);
         } else {
             this.helper.createDebitJournalEntryForShares(office, currencyCode, CashAccountsForShares.SHARES_EQUITY.getValue(),
                     shareProductId, paymentTypeId, shareAccountId, transactionId, transactionDate, amount.add(chargeAmount));
-            this.helper.createCreditJournalEntryForShares(office, currencyCode, creditAccountType, shareProductId, paymentTypeId,
-                    shareAccountId, transactionId, transactionDate, amount);
+            this.helper.createCreditJournalEntryForShares(office, currencyCode, CashAccountsForShares.SHARES_REFERENCE.getValue(),
+                    shareProductId, paymentTypeId, shareAccountId, transactionId, transactionDate, amount);
             this.helper.createCashBasedJournalEntryForSharesCharges(office, currencyCode, CashAccountsForShares.INCOME_FROM_FEES,
                     shareProductId, shareAccountId, transactionId, transactionDate, chargeAmount, feePayments);
         }
@@ -92,15 +97,8 @@ public class CashBasedAccountingProcessorForShares implements AccountingProcesso
             final Long paymentTypeId, final BigDecimal amount, final BigDecimal chargeAmount, final List<ChargePaymentDTO> feePayments) {
         if (transactionDTO.isUseSavings()) {
             if (transactionDTO.getTransactionStatus().isApproved()) {
-                BigDecimal amountForJE = amount;
-                if (chargeAmount != null && chargeAmount.compareTo(BigDecimal.ZERO) > 0) {
-                    amountForJE = amount.subtract(chargeAmount);
-                }
-                // When using savings, the transfer already handled Savings -> Shares Reference/Suspense.
-                // Here we just move from Suspense to Equity.
-                this.helper.createJournalEntriesForShares(office, currencyCode, CashAccountsForShares.SHARES_SUSPENSE.getValue(),
-                        CashAccountsForShares.SHARES_EQUITY.getValue(), shareProductId, paymentTypeId, shareAccountId, transactionId,
-                        transactionDate, amountForJE);
+                createJournalEntriesForPurchaseFromSavings(shareAccountId, shareProductId, currencyCode, transactionDate, transactionId,
+                        office, paymentTypeId, amount, chargeAmount, feePayments);
             }
             return;
         }
@@ -143,4 +141,44 @@ public class CashBasedAccountingProcessorForShares implements AccountingProcesso
         }
     }
 
+    /**
+     * bankayo: the account transfer that pays for the shares has already debited savings control and credited liability
+     * transfer with the whole amount, charges included. Debiting the same amount here clears liability transfer.
+     */
+    private void createJournalEntriesForPurchaseFromSavings(final Long shareAccountId, final Long shareProductId, final String currencyCode,
+            final LocalDate transactionDate, final String transactionId, final Office office, final Long paymentTypeId,
+            final BigDecimal amount, final BigDecimal chargeAmount, final List<ChargePaymentDTO> feePayments) {
+        final boolean hasCharge = chargeAmount != null && chargeAmount.compareTo(BigDecimal.ZERO) > 0;
+        this.helper.createDebitJournalEntryForShares(office, currencyCode, FinancialActivity.LIABILITY_TRANSFER.getValue(), shareProductId,
+                paymentTypeId, shareAccountId, transactionId, transactionDate, amount);
+        this.helper.createCreditJournalEntryForShares(office, currencyCode, CashAccountsForShares.SHARES_EQUITY.getValue(), shareProductId,
+                paymentTypeId, shareAccountId, transactionId, transactionDate, hasCharge ? amount.subtract(chargeAmount) : amount);
+        if (hasCharge) {
+            this.helper.createCashBasedJournalEntryForSharesCharges(office, currencyCode, CashAccountsForShares.INCOME_FROM_FEES,
+                    shareProductId, shareAccountId, transactionId, transactionDate, chargeAmount, feePayments);
+        }
+    }
+
+    /**
+     * bankayo: the account transfer that pays out the proceeds has already debited liability transfer and credited
+     * savings control with the proceeds after charges, while the amount here is the full value of the redeemed shares.
+     * Crediting only the proceeds clears liability transfer. Nothing is transferred when the charges use up the
+     * proceeds.
+     */
+    private void createJournalEntriesForRedeemToSavings(final Long shareAccountId, final Long shareProductId, final String currencyCode,
+            final LocalDate transactionDate, final String transactionId, final Office office, final Long paymentTypeId,
+            final BigDecimal amount, final BigDecimal chargeAmount, final List<ChargePaymentDTO> feePayments) {
+        final boolean hasCharge = chargeAmount != null && chargeAmount.compareTo(BigDecimal.ZERO) > 0;
+        final BigDecimal proceeds = hasCharge ? amount.subtract(chargeAmount) : amount;
+        this.helper.createDebitJournalEntryForShares(office, currencyCode, CashAccountsForShares.SHARES_EQUITY.getValue(), shareProductId,
+                paymentTypeId, shareAccountId, transactionId, transactionDate, amount);
+        if (proceeds.compareTo(BigDecimal.ZERO) != 0) {
+            this.helper.createCreditJournalEntryForShares(office, currencyCode, FinancialActivity.LIABILITY_TRANSFER.getValue(),
+                    shareProductId, paymentTypeId, shareAccountId, transactionId, transactionDate, proceeds);
+        }
+        if (hasCharge) {
+            this.helper.createCashBasedJournalEntryForSharesCharges(office, currencyCode, CashAccountsForShares.INCOME_FROM_FEES,
+                    shareProductId, shareAccountId, transactionId, transactionDate, chargeAmount, feePayments);
+        }
+    }
 }

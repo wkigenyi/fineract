@@ -823,6 +823,10 @@ public class ShareAccountDataSerializer {
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
         JsonElement element = jsonCommand.parsedJson();
+        // bankayo: the shares requested with the application are paid for when the account itself is approved
+        if (!account.status().equals(ShareAccountStatusType.ACTIVE.getValue())) {
+            baseDataValidator.failWithCodeNoParameterAddedToErrorCode("is.not.in.active.state");
+        }
         final ArrayList<Long> purchasedShares = new ArrayList<>();
         if (this.fromApiJsonHelper.parameterExists(ShareAccountApiConstants.requestedshares_paramname, element)) {
             JsonArray array = this.fromApiJsonHelper.extractJsonArrayNamed(ShareAccountApiConstants.requestedshares_paramname, element);
@@ -831,7 +835,7 @@ public class ShareAccountDataSerializer {
                 final Long purchasedSharesId = this.fromApiJsonHelper.extractLongNamed(ShareAccountApiConstants.id_paramname, arrayElement);
                 baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(purchasedSharesId).notBlank();
                 ShareAccountTransaction transaction = account.retrievePurchasedShares(purchasedSharesId);
-                if (transaction != null) {
+                if (validatePendingForApproval(transaction, purchasedSharesId, baseDataValidator)) {
                     validateTotalSubsribedShares(account, transaction, baseDataValidator);
                     totalShares += transaction.getTotalShares().longValue();
                     transaction.approve();
@@ -848,6 +852,20 @@ public class ShareAccountDataSerializer {
         }
         actualChanges.put(ShareAccountApiConstants.requestedshares_paramname, purchasedShares);
         return actualChanges;
+    }
+
+    /**
+     * bankayo: shares that are already approved or rejected must be refused, because approving them again would take
+     * the price from the linked savings account again.
+     */
+    private boolean validatePendingForApproval(final ShareAccountTransaction transaction, final Long purchasedSharesId,
+            final DataValidatorBuilder baseDataValidator) {
+        if (transaction != null && transaction.isActive() && transaction.isPendingForApprovalTransaction()) {
+            return true;
+        }
+        baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(purchasedSharesId)
+                .failWithCodeNoParameterAddedToErrorCode("is.not.pending.for.approval");
+        return false;
     }
 
     private void updateTotalChargeDerivedForAdditonalShares(final ShareAccount shareAccount, final ShareAccountTransaction transaction) {
@@ -873,6 +891,8 @@ public class ShareAccountDataSerializer {
         }
         final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
         this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, jsonCommand.json(), addtionalSharesParameters);
+        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
         JsonElement element = jsonCommand.parsedJson();
         final ArrayList<Long> purchasedShares = new ArrayList<>();
         if (this.fromApiJsonHelper.parameterExists(ShareAccountApiConstants.requestedshares_paramname, element)) {
@@ -881,7 +901,7 @@ public class ShareAccountDataSerializer {
             for (JsonElement arrayElement : array) {
                 final Long purchasedSharesId = this.fromApiJsonHelper.extractLongNamed(ShareAccountApiConstants.id_paramname, arrayElement);
                 ShareAccountTransaction shares = account.retrievePurchasedShares(purchasedSharesId);
-                if (shares != null) {
+                if (validatePendingForApproval(shares, purchasedSharesId, baseDataValidator)) {
                     shares.reject();
                     updateTotalChargeDerivedForAdditonalSharesReject(account, shares);
                     totalShares += shares.getTotalShares().longValue();
@@ -891,6 +911,9 @@ public class ShareAccountDataSerializer {
             if (totalShares > 0) {
                 account.removePendingShares(Long.valueOf(totalShares));
             }
+        }
+        if (!dataValidationErrors.isEmpty()) {
+            throw new PlatformApiDataValidationException(dataValidationErrors);
         }
         actualChanges.put(ShareAccountApiConstants.requestedshares_paramname, purchasedShares);
         return actualChanges;

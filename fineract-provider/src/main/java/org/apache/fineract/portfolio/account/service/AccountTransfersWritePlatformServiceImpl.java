@@ -298,6 +298,8 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
         List<AccountTransferTransaction> accountTransfers = null;
         if (PortfolioAccountType.LOAN.equals(accountTypeId)) {
             accountTransfers = this.accountTransferRepository.findAllByLoanId(accountId);
+        } else if (PortfolioAccountType.SHARES.equals(accountTypeId)) {
+            accountTransfers = this.accountTransferRepository.findAllByShareAccountId(accountId);
         }
         if (accountTransfers != null && !accountTransfers.isEmpty()) {
             undoTransactions(accountTransfers);

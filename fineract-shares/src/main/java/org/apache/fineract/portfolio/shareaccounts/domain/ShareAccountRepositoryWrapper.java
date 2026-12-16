@@ -45,6 +45,18 @@ public class ShareAccountRepositoryWrapper {
         return account;
     }
 
+    /**
+     * bankayo: locks the account row until the transaction ends, so that of two simultaneous approvals the second one
+     * waits and then sees that the shares are no longer pending. Must be the first read of the account in the
+     * transaction.
+     */
+    public ShareAccount findOneLockedInUserScope(final Long accountId) {
+        final ShareAccount account = this.shareAccountRepository.findOneLocked(accountId)
+                .orElseThrow(() -> new ShareAccountNotFoundException(accountId));
+        this.context.validateAccessRights(account.getClient().getOffice().getHierarchy());
+        return account;
+    }
+
     public void save(final ShareAccount shareAccount) {
         this.shareAccountRepository.save(shareAccount);
     }

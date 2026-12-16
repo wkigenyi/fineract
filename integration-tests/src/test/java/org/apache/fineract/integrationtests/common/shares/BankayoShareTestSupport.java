@@ -18,21 +18,31 @@
  */
 package org.apache.fineract.integrationtests.common.shares;
 
+import static org.apache.fineract.client.feign.util.FeignCalls.fail;
 import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.apache.fineract.client.feign.FineractFeignClient;
+import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
+import org.apache.fineract.client.models.ChargeCreateRequest;
+import org.apache.fineract.client.models.PostSavingsProductsRequest;
 import org.apache.fineract.integrationtests.client.feign.helpers.BankayoShareAccountApi;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignAccountHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignChargesHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignFinancialActivityAccountHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignJournalEntryHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsProductHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsTransactionHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignShareAccountHelper;
 import org.apache.fineract.integrationtests.client.feign.modules.SavingsRequestBuilders;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
+import org.apache.fineract.integrationtests.common.Utils;
 
 /**
  * Fixtures for the bankayo share account integration tests: clients with an active savings account and share accounts
@@ -43,21 +53,38 @@ final class BankayoShareTestSupport {
     static final String DATE_FORMAT = "dd MMMM yyyy";
     static final String LOCALE = "en";
 
-    private final FineractFeignClient client = FineractFeignClientHelper.getFineractFeignClient();
+    final FineractFeignClient client = FineractFeignClientHelper.getFineractFeignClient();
     final BankayoShareAccountApi shareApi = client.create(BankayoShareAccountApi.class);
     final FeignClientHelper clientHelper = new FeignClientHelper(client);
     final FeignSavingsHelper savingsHelper = new FeignSavingsHelper(client);
     final FeignSavingsTransactionHelper savingsTransactionHelper = new FeignSavingsTransactionHelper(client);
     private final FeignSavingsProductHelper savingsProductHelper = new FeignSavingsProductHelper(client);
-    private final FeignShareAccountHelper shareAccountHelper = new FeignShareAccountHelper(client);
+    final FeignShareAccountHelper shareAccountHelper = new FeignShareAccountHelper(client);
+    final FeignAccountHelper accountHelper = new FeignAccountHelper(client);
+    final FeignFinancialActivityAccountHelper financialActivityHelper = new FeignFinancialActivityAccountHelper(client);
+    final FeignJournalEntryHelper journalEntryHelper = new FeignJournalEntryHelper(client);
+    private final FeignChargesHelper chargesHelper = new FeignChargesHelper(client);
 
     Long createShareProduct() {
         return shareAccountHelper.createShareProduct(FeignShareAccountHelper.defaultShareProduct());
     }
 
+    /** A flat charge on share accounts, or null when the amount is zero. */
+    Long createShareCharge(final int chargeTimeType, final int amount) {
+        if (amount == 0) {
+            return null;
+        }
+        return chargesHelper.createCharge(new ChargeCreateRequest().name(Utils.uniqueRandomStringGenerator("SHARE_CHARGE_", 8))
+                .chargeAppliesTo(4).chargeTimeType(chargeTimeType).chargeCalculationType(1).amount((double) amount).currencyCode("USD")
+                .locale(LOCALE).active(true).penalty(false)).getResourceId();
+    }
+
     Long openSavingsAccount(final Long clientId) {
-        final Long savingsProductId = savingsProductHelper
-                .createSavingsProduct(SavingsRequestBuilders.defaultSavingsProduct().minRequiredOpeningBalance(BigDecimal.valueOf(1000)))
+        return openSavingsAccount(clientId, SavingsRequestBuilders.defaultSavingsProduct());
+    }
+
+    Long openSavingsAccount(final Long clientId, final PostSavingsProductsRequest product) {
+        final Long savingsProductId = savingsProductHelper.createSavingsProduct(product.minRequiredOpeningBalance(BigDecimal.valueOf(1000)))
                 .getResourceId();
         final Long savingsId = savingsHelper.submitApplication(clientId, savingsProductId, "08 January 2013").getSavingsId();
         savingsHelper.approveSavings(savingsId, "09 January 2013");
@@ -71,6 +98,11 @@ final class BankayoShareTestSupport {
 
     Long createShareAccount(final Long clientId, final Long productId, final Long savingsId, final long requestedShares, final String date,
             final boolean useSavings) {
+        return createShareAccount(clientId, productId, savingsId, requestedShares, date, useSavings, null);
+    }
+
+    Long createShareAccount(final Long clientId, final Long productId, final Long savingsId, final long requestedShares, final String date,
+            final boolean useSavings, final Long chargeId) {
         final Map<String, Object> request = new HashMap<>();
         request.put("clientId", clientId);
         request.put("productId", productId);
@@ -80,9 +112,16 @@ final class BankayoShareTestSupport {
         request.put("applicationDate", date);
         request.put("externalId", "BK-" + clientId + "-" + System.nanoTime());
         request.put("useSavings", useSavings);
+        if (chargeId != null) {
+            request.put("charges", List.of(Map.of("chargeId", chargeId, "amount", chargeAmount(chargeId))));
+        }
         request.put("dateFormat", DATE_FORMAT);
         request.put("locale", LOCALE);
         return ((Number) ok(() -> shareApi.createShareAccount(request)).get("resourceId")).longValue();
+    }
+
+    private BigDecimal chargeAmount(final Long chargeId) {
+        return chargesHelper.getCharge(chargeId).getAmount();
     }
 
     Map<String, Object> approve(final Long shareAccountId, final String date) {
@@ -108,6 +147,19 @@ final class BankayoShareTestSupport {
 
     Map<String, Object> command(final Long shareAccountId, final String command, final Map<String, Object> request) {
         return ok(() -> shareApi.command(shareAccountId, command, request));
+    }
+
+    Map<String, Object> undoApproval(final Long shareAccountId) {
+        return command(shareAccountId, "undoapproval", Map.of());
+    }
+
+    /** Runs a command that must be refused and returns the error. */
+    CallFailedRuntimeException commandFails(final Long shareAccountId, final String command, final Map<String, Object> request) {
+        return fail(() -> shareApi.command(shareAccountId, command, request));
+    }
+
+    static Map<String, Object> purchaseIds(final Long... ids) {
+        return Map.of("requestedShares", Stream.of(ids).map(id -> Map.of("id", id)).toList());
     }
 
     static Map<String, Object> sharesRequest(final String date, final long shares, final Boolean useSavings) {
