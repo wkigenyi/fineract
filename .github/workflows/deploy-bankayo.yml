@@ -8,6 +8,8 @@ on:
   push:
     branches:
       - bankayo
+      # Temporary: test build of this branch. The production job runs only for bankayo.
+      - bankayo-ci-deploy
     paths-ignore:
       - '**/*.md'
   workflow_dispatch:
