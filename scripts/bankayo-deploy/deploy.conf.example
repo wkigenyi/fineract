@@ -22,13 +22,13 @@
 SERVICE=fineract
 # The exact JAR file that the service starts. A deploy replaces this file.
 JAR_PATH=/opt/fineract/fineract-provider.jar
-# Use http:// and the right port if the service runs without SSL.
-HEALTH_URL=https://localhost:8443/fineract-provider/actuator/health
+# Use https:// if the service itself runs with SSL.
+HEALTH_URL=http://127.0.0.1:8083/fineract-provider/actuator/health
 
 # The nightly backup script of the tenants. A deploy runs it after stopping Fineract.
 BACKUP_SCRIPT=/opt/backup_dir/backup.sh
-# The folder in which it writes the dumps; subfolders count too. A deploy never deletes anything here.
-BACKUP_DIR=/opt/backup_dir
+# The folder in which it writes the dumps (.zip, .gz or .sql); subfolders count too.
+BACKUP_DIR=/opt/backup_dir/backups
 
 # The database that lists the tenants. The tenant databases are read from it.
 TENANTS_DB=fineract_tenants
@@ -40,4 +40,4 @@ STATE_DIR=/var/lib/bankayo-deploy
 KEEP_BACKUPS=10
 KEEP_JARS=5
 # Seconds to wait for a start, migrations included.
-START_TIMEOUT=900
+START_TIMEOUT=1800

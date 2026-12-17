@@ -40,7 +40,8 @@ jobs:
       cancel-in-progress: true
     env:
       TZ: Asia/Kolkata
-      COMPOSE_FILE: docker-compose-mariadb-test.yml
+      # The second file sets the MariaDB version that production runs.
+      COMPOSE_FILE: docker-compose-mariadb-test.yml:scripts/bankayo-deploy/ci-mariadb.yml
       ORG_GRADLE_PROJECT_testDatabaseEngine: mariadb
       SKIP_CHECKS: >-
         -x checkstyleJmh -x checkstyleMain -x checkstyleTest -x spotlessCheck -x spotlessApply -x spotbugsMain
@@ -99,9 +100,9 @@ jobs:
           EXECUTE_STANDING_INSTRUCTIONS_CHUNK_SIZE: 2
         run: |
           ./gradlew --no-daemon --console=plain :fineract-provider:copyDatabaseDriverPlugins
-          docker compose -f "$COMPOSE_FILE" up -d --wait db
+          docker compose up -d --wait db
           # The password of the throwaway container above.
-          db_password="$(docker compose -f "$COMPOSE_FILE" exec -T db printenv MYSQL_ROOT_PASSWORD)"
+          db_password="$(docker compose exec -T db printenv MYSQL_ROOT_PASSWORD)"
           export FINERACT_HIKARI_PASSWORD="$db_password" FINERACT_DEFAULT_TENANTDB_PWD="$db_password"
           mkdir -p "$RUNNER_TEMP/content" ci-logs
           opens=()
@@ -159,7 +160,7 @@ jobs:
         (needs.build.result == 'success' || (inputs.action == 'check' && needs.build.result == 'skipped'))
       }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     # The run stops here until a person approves it.
     environment: production
     env:

@@ -5,7 +5,7 @@ A push to `bankayo` starts [the workflow](../../.github/workflows/deploy-bankayo
 1. GitHub builds one JAR, runs the unit tests, starts that JAR on an empty MariaDB, and runs the
    share, transfer and standing instruction integration tests against it.
 2. The run waits. Open it on GitHub and choose **Review deployments**, then **Approve and deploy**,
-   at a time when Fineract can be down for a few minutes.
+   at a time when Fineract can be down for 15 minutes or more. The backup takes most of that.
 3. The VM stops Fineract, runs the nightly backup script `/opt/backup_dir/backup.sh`, swaps the JAR, starts Fineract and waits until it
    is healthy.
 

@@ -39,7 +39,7 @@ die() { log "ERROR: $*"; exit 1; }
 source "$CONFIG"
 
 : "${SERVICE:?}" "${JAR_PATH:?}" "${HEALTH_URL:?}" "${TENANTS_DB:?}" "${DB_CLIENT_FILE:?}" "${STATE_DIR:?}" "${BACKUP_SCRIPT:?}" "${BACKUP_DIR:?}"
-START_TIMEOUT="${START_TIMEOUT:-900}"
+START_TIMEOUT="${START_TIMEOUT:-1800}"
 KEEP_JARS="${KEEP_JARS:-5}"
 KEEP_BACKUPS="${KEEP_BACKUPS:-10}"
 REQUIRED_CHANGESET="${REQUIRED_CHANGESET:-bankayo-0001-1}"
@@ -92,9 +92,16 @@ healthy() {
 }
 
 wait_healthy() {
-  local deadline=$((SECONDS + START_TIMEOUT))
+  local restarts deadline=$((SECONDS + START_TIMEOUT))
   until healthy; do
     if systemctl is-failed --quiet "$SERVICE"; then return 1; fi
+    # With Restart=always a crashing version never counts as failed; systemd keeps starting it again.
+    # The counter starts from zero at each "systemctl start".
+    restarts="$(systemctl show --property=NRestarts --value "$SERVICE" 2>/dev/null)" || restarts=0
+    if ((${restarts:-0} >= 2)); then
+      log "It keeps crashing"
+      return 1
+    fi
     if ((SECONDS >= deadline)); then return 1; fi
     sleep 5
   done
@@ -107,6 +114,7 @@ prune() { # <directory> <how many to keep>; names start with a timestamp, so the
 preflight() {
   local db bytes free
   [[ -x "$BACKUP_SCRIPT" && -d "$BACKUP_DIR" ]] || die "The backup script or its folder does not exist, or the script is not executable"
+  command -v unzip >/dev/null || die "unzip is not installed; it is needed to check the backups"
   if pgrep -f -- "$BACKUP_SCRIPT" >/dev/null; then die "The backup script is running now. Try again when it has finished"; fi
   load_tenants
   [[ -f "$JAR_PATH" ]] || die "JAR_PATH does not exist on this VM"
