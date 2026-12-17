@@ -40,7 +40,7 @@ jobs:
       cancel-in-progress: true
     env:
       TZ: Asia/Kolkata
-      # The second file sets the MariaDB version planned for production.
+      # The second file sets the MariaDB version that production runs.
       COMPOSE_FILE: docker-compose-mariadb-test.yml:scripts/bankayo-deploy/ci-mariadb.yml
       ORG_GRADLE_PROJECT_testDatabaseEngine: mariadb
       SKIP_CHECKS: >-
@@ -99,6 +99,8 @@ jobs:
           FINERACT_DEFAULT_TENANTDB_TIMEZONE: Asia/Kolkata
           SPRING_PROFILES_ACTIVE: test,diagnostics
           FINERACT_REMOTE_JOB_MESSAGE_HANDLER_SPRING_EVENTS_ENABLED: true
+          # Some loan tests check the external events.
+          FINERACT_EXTERNAL_EVENTS_ENABLED: true
           FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: ${{ runner.temp }}/content
           EXECUTE_STANDING_INSTRUCTIONS_PARTITION_SIZE: 1
           EXECUTE_STANDING_INSTRUCTIONS_CHUNK_SIZE: 2
