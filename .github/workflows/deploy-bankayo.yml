@@ -1,0 +1,213 @@
+name: Bankayo - build, test and deploy
+
+# A push to bankayo builds and tests one JAR. That same JAR goes to the production VM after a
+# person approves the "production" environment on the run page.
+# Setup and daily use: scripts/bankayo-deploy/README.md
+
+on:
+  push:
+    branches:
+      - bankayo
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: >-
+          "deploy" builds, tests and deploys. "check" only asks the VM whether it is ready.
+        required: true
+        default: check
+        type: choice
+        options:
+          - check
+          - deploy
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    if: ${{ github.repository_owner == 'wkigenyi' && (github.event_name == 'push' || inputs.action == 'deploy') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 150
+    # A newer push replaces a build that is still running.
+    concurrency:
+      group: bankayo-build-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      TZ: Asia/Kolkata
+      COMPOSE_FILE: docker-compose-mariadb-test.yml
+      ORG_GRADLE_PROJECT_testDatabaseEngine: mariadb
+      SKIP_CHECKS: >-
+        -x checkstyleJmh -x checkstyleMain -x checkstyleTest -x spotlessCheck -x spotlessApply -x spotbugsMain
+        -x spotbugsTest -x javadoc -x javadocJar -x modernizer -x buildJavaSdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Build
+        uses: $/.github/actions/setup-and-build-fineract
+        with:
+          cache-read-only: false
+
+      - name: Leave memory for the server and the tests
+        uses: $/.github/actions/gradle-memory-budget
+        with:
+          max-heap: '4g'
+          workers-max: '2'
+
+      - name: Collect the JAR
+        id: jar
+        run: |
+          mkdir -p release
+          mapfile -t jars < <(find fineract-provider/build/libs -maxdepth 1 -name 'fineract-provider-*.jar' ! -name '*-plain.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar')
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "::error::Expected one fineract-provider JAR, found ${#jars[@]}: ${jars[*]}"
+            exit 1
+          fi
+          cp "${jars[0]}" release/fineract-provider.jar
+          echo "sha256=$(sha256sum release/fineract-provider.jar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Unit tests
+        run: |
+          ./gradlew --no-daemon --console=plain --continue $SKIP_CHECKS \
+            :fineract-core:test :fineract-accounting:test :fineract-charge:test :fineract-savings:test \
+            :fineract-account-transfer:test :fineract-loan:test :fineract-cob:test :fineract-provider:test
+
+      - name: Start the same JAR on an empty MariaDB
+        env:
+          FINERACT_HIKARI_DRIVER_SOURCE_CLASS_NAME: org.mariadb.jdbc.Driver
+          FINERACT_HIKARI_JDBC_URL: jdbc:mariadb://localhost:3306/fineract_tenants
+          FINERACT_HIKARI_USERNAME: root
+          FINERACT_DEFAULT_TENANTDB_HOSTNAME: localhost
+          FINERACT_DEFAULT_TENANTDB_PORT: 3306
+          FINERACT_DEFAULT_TENANTDB_UID: root
+          FINERACT_DEFAULT_TENANTDB_NAME: fineract_default
+          FINERACT_DEFAULT_TENANTDB_TIMEZONE: Asia/Kolkata
+          SPRING_PROFILES_ACTIVE: test,diagnostics
+          FINERACT_REMOTE_JOB_MESSAGE_HANDLER_SPRING_EVENTS_ENABLED: true
+          FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: ${{ runner.temp }}/content
+          EXECUTE_STANDING_INSTRUCTIONS_PARTITION_SIZE: 1
+          EXECUTE_STANDING_INSTRUCTIONS_CHUNK_SIZE: 2
+        run: |
+          ./gradlew --no-daemon --console=plain :fineract-provider:copyDatabaseDriverPlugins
+          docker compose -f "$COMPOSE_FILE" up -d --wait db
+          # The password of the throwaway container above.
+          db_password="$(docker compose -f "$COMPOSE_FILE" exec -T db printenv MYSQL_ROOT_PASSWORD)"
+          export FINERACT_HIKARI_PASSWORD="$db_password" FINERACT_DEFAULT_TENANTDB_PWD="$db_password"
+          mkdir -p "$RUNNER_TEMP/content" ci-logs
+          opens=()
+          for p in java.base/java.lang java.base/java.lang.invoke java.base/java.io java.base/java.security java.base/java.util \
+              java.management/javax.management java.naming/javax.naming; do
+            opens+=("--add-opens=$p=ALL-UNNAMED")
+          done
+          nohup java -Xmx2g "${opens[@]}" -Dloader.path=build/fineract/plugins -jar release/fineract-provider.jar > ci-logs/fineract.log 2>&1 &
+          pid=$!
+          for _ in $(seq 120); do
+            if curl -fsk --max-time 10 https://localhost:8443/fineract-provider/actuator/health; then exit 0; fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 10
+          done
+          echo "::error::Fineract did not start on an empty database"
+          tail -n 100 ci-logs/fineract.log
+          exit 1
+
+      - name: Integration tests for shares, transfers and standing instructions
+        run: |
+          ./gradlew --no-daemon --console=plain $SKIP_CHECKS :integration-tests:test \
+            --tests '*Bankayo*' --tests '*ShareAccount*' --tests '*Dividend*' \
+            --tests '*AccountTransfer*' --tests '*StandingInstruction*'
+
+      - name: Keep test reports and the test server log
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-attempt-${{ github.run_attempt }}
+          path: |
+            ci-logs/
+            **/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Keep the JAR for the deploy
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fineract-provider-${{ github.sha }}
+          path: release/fineract-provider.jar
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+          overwrite: true
+    outputs:
+      sha256: ${{ steps.jar.outputs.sha256 }}
+
+  production:
+    name: ${{ inputs.action == 'check' && 'Check the production VM' || 'Deploy to production' }}
+    needs: build
+    # "check" skips the build. A failed or cancelled build never gets here.
+    if: >-
+      ${{
+        !cancelled() && github.repository_owner == 'wkigenyi' && github.ref == 'refs/heads/bankayo' &&
+        (needs.build.result == 'success' || (inputs.action == 'check' && needs.build.result == 'skipped'))
+      }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    # The run stops here until a person approves it.
+    environment: production
+    env:
+      ACTION: ${{ inputs.action || 'deploy' }}
+    steps:
+      # An approval can come days later. Never put an older version over a newer one by accident.
+      - name: Make sure this is still the newest commit
+        if: ${{ env.ACTION == 'deploy' }}
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          newest="$(git ls-remote "$REPO_URL" refs/heads/bankayo | cut -f1)"
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error::bankayo has moved on to ${newest:0:10}. Approve the run of that commit instead."
+            exit 1
+          fi
+
+      - name: Download the tested JAR
+        if: ${{ env.ACTION == 'deploy' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fineract-provider-${{ github.sha }}
+          path: release
+
+      - name: Run on the VM
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_PORT: ${{ secrets.VM_PORT }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          for name in VM_HOST VM_SSH_KEY VM_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The secret $name is missing in the production environment. See scripts/bankayo-deploy/README.md"
+              exit 1
+            fi
+          done
+          umask 077
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$VM_SSH_KEY" > "$dir/key"
+          printf '%s\n' "$VM_KNOWN_HOSTS" > "$dir/known_hosts"
+          vm() {
+            ssh -T -i "$dir/key" -p "${VM_PORT:-22}" -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
+              -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+              "bankayo-deploy@$VM_HOST" "$@"
+          }
+          if [ "$ACTION" = check ]; then
+            vm check < /dev/null
+          else
+            vm deploy "$GITHUB_SHA" "$SHA256" < release/fineract-provider.jar
+          fi

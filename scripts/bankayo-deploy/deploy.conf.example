@@ -1,0 +1,43 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements. See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership. The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License. You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Settings of bankayo-deploy on this VM: /etc/bankayo-deploy/deploy.conf
+
+# The systemd service that runs Fineract.
+SERVICE=fineract
+# The exact JAR file that the service starts. A deploy replaces this file.
+JAR_PATH=/opt/fineract/fineract-provider.jar
+# Use http:// and the right port if the service runs without SSL.
+HEALTH_URL=https://localhost:8443/fineract-provider/actuator/health
+
+# The nightly backup script of the tenants. A deploy runs it after stopping Fineract.
+BACKUP_SCRIPT=/opt/backup_dir/backup.sh
+# The folder in which it writes the dumps; subfolders count too. A deploy never deletes anything here.
+BACKUP_DIR=/opt/backup_dir
+
+# The database that lists the tenants. The tenant databases are read from it.
+TENANTS_DB=fineract_tenants
+# Login that can read all these databases, in MariaDB client format.
+DB_CLIENT_FILE=/etc/bankayo-deploy/db.cnf
+
+# Replaced JARs, logs and backups of the tenant list. Only root can read this folder.
+STATE_DIR=/var/lib/bankayo-deploy
+KEEP_BACKUPS=10
+KEEP_JARS=5
+# Seconds to wait for a start, migrations included.
+START_TIMEOUT=900

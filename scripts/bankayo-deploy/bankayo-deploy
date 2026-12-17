@@ -1,0 +1,270 @@
+#!/usr/bin/env bash
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements. See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership. The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License. You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Deploys a Fineract JAR on this VM. Installed as /usr/local/sbin/bankayo-deploy by install.sh.
+#
+#   bankayo-deploy check                      look only: is this VM ready for a deploy?
+#   bankayo-deploy backup-test                run the backup and verify it, without a deploy
+#   bankayo-deploy deploy <commit> <sha256>   read the JAR from stdin and deploy it
+#
+# GitHub Actions reaches it over SSH with a key that can run nothing else. The GitHub logs of this
+# repository are public, so this script never prints server logs, database output or settings.
+
+set -euo pipefail
+umask 077
+
+CONFIG="${BANKAYO_DEPLOY_CONFIG:-/etc/bankayo-deploy/deploy.conf}"
+
+log() { printf '%s  %s\n' "$(date '+%H:%M:%S')" "$*"; }
+die() { log "ERROR: $*"; exit 1; }
+
+[[ -r "$CONFIG" ]] || die "No settings file at $CONFIG"
+# shellcheck source=/dev/null
+source "$CONFIG"
+
+: "${SERVICE:?}" "${JAR_PATH:?}" "${HEALTH_URL:?}" "${TENANTS_DB:?}" "${DB_CLIENT_FILE:?}" "${STATE_DIR:?}" "${BACKUP_SCRIPT:?}" "${BACKUP_DIR:?}"
+START_TIMEOUT="${START_TIMEOUT:-900}"
+KEEP_JARS="${KEEP_JARS:-5}"
+KEEP_BACKUPS="${KEEP_BACKUPS:-10}"
+REQUIRED_CHANGESET="${REQUIRED_CHANGESET:-bankayo-0001-1}"
+
+INCOMING="$STATE_DIR/incoming"
+JARS="$STATE_DIR/jars"
+BACKUPS="$STATE_DIR/backups"
+LOGS="$STATE_DIR/logs"
+ERRORS="$LOGS/last-errors.log"
+mkdir -p "$INCOMING" "$JARS" "$BACKUPS" "$LOGS"
+
+tool() { command -v "$1" || command -v "$2" || die "Neither $1 nor $2 is installed"; }
+CLIENT="$(tool mariadb mysql)"
+DUMP="$(tool mariadb-dump mysqldump)"
+
+# Prints query results; database error text goes to a file on the VM only.
+sql() { "$CLIENT" --defaults-extra-file="$DB_CLIENT_FILE" --batch --skip-column-names -e "$2" "$1" 2>>"$ERRORS"; }
+
+# Reads which tenant databases Fineract will open, and so migrate, when it starts.
+load_tenants() {
+  local db names
+  names="$(sql "$TENANTS_DB" "SELECT DISTINCT schema_name FROM tenant_server_connections ORDER BY 1")" || die "Cannot read the tenant list"
+  mapfile -t TENANT_LIST <<<"$names"
+  for db in "${TENANT_LIST[@]}"; do [[ "$db" =~ ^[A-Za-z0-9_-]+$ ]] || die "The tenant list is empty or has an unexpected database name"; done
+  DATABASES=("$TENANTS_DB" "${TENANT_LIST[@]}")
+}
+
+# Changes when a migration has touched a database, even one that failed half way: MariaDB commits each
+# schema change at once, so a failed changeset can leave columns behind without a DATABASECHANGELOG row.
+fingerprint() {
+  local db out
+  for db in "${DATABASES[@]}"; do
+    out="$(sql "$db" "SELECT ID, AUTHOR, FILENAME, MD5SUM, DATEEXECUTED FROM DATABASECHANGELOG ORDER BY FILENAME, AUTHOR, ID;
+      SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION;
+      SELECT TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX, COLUMN_NAME, NON_UNIQUE FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX;
+      SELECT TABLE_NAME, CONSTRAINT_NAME, CONSTRAINT_TYPE FROM information_schema.TABLE_CONSTRAINTS
+        WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, CONSTRAINT_NAME;
+      SELECT COUNT(*) FROM DATABASECHANGELOGLOCK WHERE LOCKED;")" || return 1
+    printf '%s\n%s\n' "$db" "$out"
+  done | sha256sum
+}
+
+healthy() {
+  local body
+  systemctl is-active --quiet "$SERVICE" || return 1
+  body="$(curl --silent --insecure --fail --max-time 10 "$HEALTH_URL" 2>/dev/null)" || return 1
+  grep -q '"status" *: *"UP"' <<<"$body"
+}
+
+wait_healthy() {
+  local deadline=$((SECONDS + START_TIMEOUT))
+  until healthy; do
+    if systemctl is-failed --quiet "$SERVICE"; then return 1; fi
+    if ((SECONDS >= deadline)); then return 1; fi
+    sleep 5
+  done
+}
+
+prune() { # <directory> <how many to keep>; names start with a timestamp, so they sort by age
+  find "$1" -mindepth 1 -maxdepth 1 -name '20*' | sort -r | tail -n "+$(($2 + 1))" | while IFS= read -r old; do rm -rf -- "$old"; done
+}
+
+preflight() {
+  local db bytes free
+  [[ -x "$BACKUP_SCRIPT" && -d "$BACKUP_DIR" ]] || die "The backup script or its folder does not exist, or the script is not executable"
+  if pgrep -f -- "$BACKUP_SCRIPT" >/dev/null; then die "The backup script is running now. Try again when it has finished"; fi
+  load_tenants
+  [[ -f "$JAR_PATH" ]] || die "JAR_PATH does not exist on this VM"
+  systemctl cat "$SERVICE" >/dev/null 2>&1 || die "The systemd service in the settings does not exist"
+  for db in "${DATABASES[@]}"; do
+    sql "$db" "SELECT 1 FROM DATABASECHANGELOGLOCK LIMIT 1" >/dev/null || die "Cannot read every tenant database"
+    [[ "$(sql "$db" "SELECT COUNT(*) FROM DATABASECHANGELOGLOCK WHERE LOCKED")" == 0 ]] \
+      || die "A migration lock is set in a database: a migration is running, or one was interrupted"
+  done
+  # Moving production to 1.17 also needs JDK 25 and a one-off database clean-up, so it is done by hand.
+  for db in "${TENANT_LIST[@]}"; do
+    [[ "$(sql "$db" "SELECT COUNT(*) FROM DATABASECHANGELOG WHERE ID = '$REQUIRED_CHANGESET'")" != 0 ]] \
+      || die "This database has not had the 1.17 upgrade yet. Do that upgrade by hand first; nothing was changed"
+  done
+  # An uncompressed copy of the databases is more than a compressed backup and a JAR need.
+  bytes="$(sql "$TENANTS_DB" "SELECT COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA IN ($(printf "'%s'," "${DATABASES[@]}" | sed 's/,$//'))")"
+  free="$(df --output=avail -B1 "$BACKUP_DIR" | tail -n 1 | tr -d ' ')"
+  ((free > ${bytes%.*} + 1073741824)) || die "Not enough free disk space for a backup"
+  free="$(df --output=avail -B1 "$STATE_DIR" | tail -n 1 | tr -d ' ')"
+  ((free > 2147483648)) || die "Not enough free disk space for the JAR files"
+}
+
+read_dump() { case "$1" in *.gz | *.tgz) gzip -dc "$1" ;; *.zip) unzip -p "$1" ;; *.xz) xz -dc "$1" ;; *.bz2) bzip2 -dc "$1" ;; *) cat "$1" ;; esac; }
+
+# Runs the nightly backup script for the tenants and dumps the tenant list, which that script leaves out.
+# Its exit code is not enough: "mysqldump | gzip" reports success even when the dump failed. So every tenant
+# that Fineract knows must also have a complete dump in a file written just now.
+backup() { # <directory>
+  local db file marks covered=""
+  mkdir -p "$1"
+  "$DUMP" --defaults-extra-file="$DB_CLIENT_FILE" --single-transaction --quick --routines --triggers \
+    "$TENANTS_DB" 2>>"$ERRORS" | gzip >"$1/$TENANTS_DB.sql.gz" || return 1
+  [[ "$(gzip -dc "$1/$TENANTS_DB.sql.gz" | tail -n 1)" == *"Dump completed"* ]] || return 1
+
+  touch "$1/started"
+  # Its output stays on the VM: the GitHub logs are public.
+  if ! (cd / && timeout 3600 "$BACKUP_SCRIPT") >"$1/backup-script.log" 2>&1 </dev/null; then
+    log "The backup script reported an error"
+    return 1
+  fi
+  while IFS= read -r -d '' file; do
+    marks="$(read_dump "$file" 2>>"$ERRORS" | grep -aE '^-- (Host: .*Database: |Current Database: |Dump completed)')" || continue
+    [[ "$(tail -n 1 <<<"$marks")" == "-- Dump completed"* ]] || continue
+    [[ "$(grep -c '^-- Host: ' <<<"$marks")" == "$(grep -c '^-- Dump completed' <<<"$marks")" ]] || continue
+    printf '%s\n' "$file" >>"$1/tenant-backups.txt"
+    # shellcheck disable=SC2016
+    covered+="$(sed -nE 's/^-- (Host: .*|Current )Database: `?([^` ]+)`?.*$/\2/p' <<<"$marks")"$'\n'
+  done < <(find "$BACKUP_DIR" -type f -newer "$1/started" -print0)
+  for db in "${TENANT_LIST[@]}"; do
+    if ! grep -qxF -- "$db" <<<"$covered"; then
+      log "The backup script did not write a complete dump of every tenant database"
+      printf 'No complete new dump of %s in %s\n' "$db" "$BACKUP_DIR" >>"$1/backup-script.log"
+      return 1
+    fi
+  done
+}
+
+# Runs detached from the SSH session, so a lost connection or a cancelled GitHub job cannot leave the
+# service stopped half way through.
+run_deploy() {
+  local commit="$1" new_jar="$2" stamp before after old_jar backup_dir
+  stamp="$(date '+%Y%m%d-%H%M%S')"
+  backup_dir="$BACKUPS/$stamp-before-${commit:0:10}"
+  old_jar="$JARS/$stamp-replaced.jar"
+
+  # Anything unexpected before the JAR is swapped: put the old version back on.
+  # STOPPED is global because the trap also runs after this function has returned.
+  STOPPED=no
+  load_tenants
+  trap 'if [[ "$STOPPED" == yes ]]; then log "Starting the previous version again"; systemctl start "$SERVICE" || true; fi' EXIT
+
+  cp -p -- "$JAR_PATH" "$old_jar"
+  log "Stopping Fineract"
+  STOPPED=yes
+  systemctl stop "$SERVICE"
+
+  log "Backing up the databases"
+  backup "$backup_dir" || die "The backup failed, so nothing was deployed"
+  before="$(fingerprint)" || die "Could not read the database structure, so nothing was deployed"
+
+  log "Starting version ${commit:0:10}"
+  # Keeps the owner and mode of the JAR that the service can already read.
+  cp --attributes-only --preserve=mode,ownership -- "$old_jar" "$new_jar"
+  cp -p -- "$new_jar" "$JAR_PATH.new"
+  STOPPED=no
+  mv -f -- "$JAR_PATH.new" "$JAR_PATH"
+  rm -f -- "$new_jar"
+
+  if systemctl start "$SERVICE" && wait_healthy; then
+    printf '%s %s\n' "$(date --iso-8601=seconds)" "$commit" >>"$STATE_DIR/history"
+    prune "$JARS" "$KEEP_JARS"
+    prune "$BACKUPS" "$KEEP_BACKUPS"
+    log "Deployed ${commit:0:10}. Fineract is healthy"
+    return 0
+  fi
+
+  log "Version ${commit:0:10} did not become healthy"
+  systemctl stop "$SERVICE" || true
+  after="$(fingerprint)" || after=unknown
+  if [[ "$after" != "$before" ]]; then
+    log "Its migrations had already changed the database, so the old version was NOT started on it."
+    log "FINERACT IS STOPPED. On the VM, read: journalctl -u <service>, then either fix and start it,"
+    log "or restore the databases and the old JAR: backups/$(basename "$backup_dir") has the tenant list and"
+    log "tenant-backups.txt, which names the tenant dumps. The old JAR is jars/$(basename "$old_jar")."
+    exit 1
+  fi
+  log "The database structure is unchanged, so the previous version is going back on"
+  cp -p -- "$old_jar" "$JAR_PATH.new"
+  mv -f -- "$JAR_PATH.new" "$JAR_PATH"
+  if systemctl start "$SERVICE" && wait_healthy; then
+    log "The previous version is running again. The new one was NOT deployed"
+  else
+    log "FINERACT IS DOWN: the previous version did not start either. Look at the VM now"
+  fi
+  exit 1
+}
+
+receive_and_deploy() {
+  local commit="${1:-}" sha="${2:-}" jar run_log worker
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "The commit must be a full Git hash"
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die "The checksum must be a SHA-256"
+
+  exec 9>"$STATE_DIR/lock"
+  flock --nonblock 9 || die "Another deploy is running"
+  find "$INCOMING" -type f -delete
+  jar="$INCOMING/$commit.jar"
+  log "Receiving the JAR"
+  cat >"$jar"
+  printf '%s  %s\n' "$sha" "$jar" | sha256sum --check --status || die "The JAR did not arrive intact; nothing was changed"
+  preflight
+
+  run_log="$LOGS/$(date '+%Y%m%d-%H%M%S')-${commit:0:10}.log"
+  : >"$run_log"
+  # The worker inherits the lock (descriptor 9), so it stays held until the worker ends.
+  setsid "$0" __run "$commit" "$jar" >"$run_log" 2>&1 </dev/null &
+  worker=$!
+  tail --pid="$worker" -n +1 -f "$run_log" 9>&- || true
+  wait "$worker"
+}
+
+case "${1:-}" in
+  check)
+    preflight
+    if healthy; then log "Ready. Fineract is running and healthy"; else die "The settings work, but Fineract is not healthy now"; fi
+    if [[ -s "$STATE_DIR/history" ]]; then log "Last deploy: $(tail -n 1 "$STATE_DIR/history")"; fi
+    ;;
+  backup-test)
+    # Only for a person on the VM: shows whether a deploy can rely on the backup script, without stopping Fineract.
+    exec 9>"$STATE_DIR/lock"
+    flock --nonblock 9 || die "A deploy is running"
+    preflight
+    dir="$BACKUPS/$(date '+%Y%m%d-%H%M%S')-test"
+    backup "$dir" || die "Not usable yet. See $dir/backup-script.log and $ERRORS"
+    log "The backup is complete for: ${TENANT_LIST[*]}"
+    cat "$dir/tenant-backups.txt"
+    ;;
+  deploy) receive_and_deploy "${2:-}" "${3:-}" ;;
+  __run) run_deploy "$2" "$3" ;;
+  *) die "Usage: bankayo-deploy check | backup-test | deploy <commit> <sha256>" ;;
+esac
