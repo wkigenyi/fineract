@@ -43,6 +43,7 @@ public final class AccountTransferEnumerations {
         if (type != null) {
             switch (type) {
                 case INVALID:
+                case SHARES:
                 break;
                 case LOAN:
                     optionData = new EnumOptionData(PortfolioAccountType.LOAN.getValue().longValue(), PortfolioAccountType.LOAN.getCode(),

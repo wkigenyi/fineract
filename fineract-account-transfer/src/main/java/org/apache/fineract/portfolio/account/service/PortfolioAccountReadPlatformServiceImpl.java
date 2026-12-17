@@ -66,6 +66,7 @@ public class PortfolioAccountReadPlatformServiceImpl implements PortfolioAccount
             final PortfolioAccountType accountType = PortfolioAccountType.fromInt(accountTypeId);
             switch (accountType) {
                 case INVALID:
+                case SHARES:
                 break;
                 case LOAN:
 
@@ -108,6 +109,7 @@ public class PortfolioAccountReadPlatformServiceImpl implements PortfolioAccount
         final PortfolioAccountType accountType = PortfolioAccountType.fromInt(portfolioAccountDTO.getAccountTypeId());
         switch (accountType) {
             case INVALID:
+            case SHARES:
             break;
             case LOAN:
                 sql = "select " + this.loanAccountMapper.schema() + " where ";
