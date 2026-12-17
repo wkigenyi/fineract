@@ -47,9 +47,12 @@
         not run in one transaction: the isolation level changes for the session, and then it goes back to the value
         from before.
         The checksum of the first version stays valid, so a database that ran it does not run it again.
+        bankayo: MariaDB before 11.1 knows this setting only as tx_isolation, so MariaDB uses that name. The checksum of
+        the version without this change (9:c932...) stays valid too.
     -->
     <changeSet author="fineract" id="1036-1" runInTransaction="false">
         <validCheckSum>9:acfec686994bcede089c62daaecf065c</validCheckSum>
+        <validCheckSum>9:c932dcef948eb12c586499ef9725e19e</validCheckSum>
         <sql dbms="postgresql">
             CREATE TEMPORARY TABLE tmp_1036_chain AS
             WITH RECURSIVE orphans AS (
@@ -98,8 +101,10 @@
             HAVING COUNT(DISTINCT r.to_loan_charge_id) = 1
         </sql>
         <sql dbms="postgresql">DROP TABLE tmp_1036_chain</sql>
-        <sql dbms="mysql,mariadb">SET @fineract_1036_isolation = @@SESSION.transaction_isolation</sql>
-        <sql dbms="mysql,mariadb">SET SESSION transaction_isolation = 'READ-COMMITTED'</sql>
+        <sql dbms="mysql">SET @fineract_1036_isolation = @@SESSION.transaction_isolation</sql>
+        <sql dbms="mariadb">SET @fineract_1036_isolation = @@SESSION.tx_isolation</sql>
+        <sql dbms="mysql">SET SESSION transaction_isolation = 'READ-COMMITTED'</sql>
+        <sql dbms="mariadb">SET SESSION tx_isolation = 'READ-COMMITTED'</sql>
         <sql dbms="mysql,mariadb">
             CREATE TEMPORARY TABLE tmp_1036_chain AS
             WITH RECURSIVE orphans AS (
@@ -145,6 +150,7 @@
             HAVING COUNT(DISTINCT r.to_loan_charge_id) = 1
         </sql>
         <sql dbms="mysql,mariadb">DROP TEMPORARY TABLE tmp_1036_chain</sql>
-        <sql dbms="mysql,mariadb">SET SESSION transaction_isolation = @fineract_1036_isolation</sql>
+        <sql dbms="mysql">SET SESSION transaction_isolation = @fineract_1036_isolation</sql>
+        <sql dbms="mariadb">SET SESSION tx_isolation = @fineract_1036_isolation</sql>
     </changeSet>
 </databaseChangeLog>
