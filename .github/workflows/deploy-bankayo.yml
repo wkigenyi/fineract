@@ -10,6 +10,7 @@ on:
       - bankayo
       # Temporary: test build of this branch. The production job runs only for bankayo.
       - bankayo-ci-deploy
+    # An empty commit changes no files, so it does not start this workflow either.
     paths-ignore:
       - '**/*.md'
   workflow_dispatch:
