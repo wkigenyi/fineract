@@ -79,11 +79,15 @@ jobs:
 
       - name: Unit tests
         run: |
-          ./gradlew --no-daemon --console=plain --continue $SKIP_CHECKS \
+          ./gradlew --no-daemon --console=plain --continue -I scripts/bankayo-deploy/ci-tests.gradle $SKIP_CHECKS \
             :fineract-core:test :fineract-accounting:test :fineract-charge:test :fineract-savings:test \
             :fineract-account-transfer:test :fineract-loan:test :fineract-cob:test :fineract-provider:test
 
+      # This step and the next also run after failed unit tests, so that one run shows every problem.
+      # The JAR is kept for a deploy only if all steps passed.
       - name: Start the same JAR on an empty MariaDB
+        id: server
+        if: ${{ !cancelled() && steps.jar.outcome == 'success' }}
         env:
           FINERACT_HIKARI_DRIVER_SOURCE_CLASS_NAME: org.mariadb.jdbc.Driver
           FINERACT_HIKARI_JDBC_URL: jdbc:mariadb://localhost:3306/fineract_tenants
@@ -122,6 +126,7 @@ jobs:
           exit 1
 
       - name: Integration tests for shares, transfers and standing instructions
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
           ./gradlew --no-daemon --console=plain $SKIP_CHECKS :integration-tests:test \
             --tests '*Bankayo*' --tests '*ShareAccount*' --tests '*Dividend*' \
