@@ -697,8 +697,9 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
 
         final Long instructionFunded = standingInstructionsHelper.createStandingInstruction(clientId, fundedSource, destination,
                 FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay);
+        // bankayo: instructions allow partial transfers by default, so opt out to get a failing one
         final Long instructionShort = standingInstructionsHelper.createStandingInstruction(clientId, shortSource, destination,
-                FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay);
+                FROM_ACCOUNT_TYPE_SAVINGS, TO_ACCOUNT_TYPE_SAVINGS, validFrom, validTo, monthDay, new BigDecimal("500"), false);
         Assertions.assertNotNull(instructionFunded);
         Assertions.assertNotNull(instructionShort);
 
