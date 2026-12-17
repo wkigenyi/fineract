@@ -40,7 +40,7 @@ jobs:
       cancel-in-progress: true
     env:
       TZ: Asia/Kolkata
-      # The second file sets the MariaDB version that production runs.
+      # The second file sets the MariaDB version planned for production.
       COMPOSE_FILE: docker-compose-mariadb-test.yml:scripts/bankayo-deploy/ci-mariadb.yml
       ORG_GRADLE_PROJECT_testDatabaseEngine: mariadb
       SKIP_CHECKS: >-

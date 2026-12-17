@@ -16,7 +16,8 @@
 # specific language governing permissions and limitations
 # under the License.
 #
-# CI only: test on the MariaDB version of the production VM.
+# CI only: test on the MariaDB version planned for the production VM. It runs 10.11 today, on which changeset
+# 1036-1 fails: that version does not know transaction_isolation.
 services:
   db:
-    image: mariadb:10.11
+    image: mariadb:11.4
