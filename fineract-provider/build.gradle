@@ -423,6 +423,22 @@ gitProperties {
     dateFormat = "yyyy-MM-dd'T'HH:mmZ"
     dateFormatTimeZone = "GMT"
     failOnNoGitDirectory = false
+    // /actuator/info is public and shows every key in git.properties (management.info.git.mode=FULL).
+    // Leave out the names and e-mail addresses of the committer and builder, and the build machine's name.
+    keys = [
+        'git.branch',
+        'git.build.version',
+        'git.closest.tag.commit.count',
+        'git.closest.tag.name',
+        'git.commit.id',
+        'git.commit.id.abbrev',
+        'git.commit.id.describe',
+        'git.commit.time',
+        'git.dirty',
+        'git.remote.origin.url',
+        'git.tags',
+        'git.total.commit.count'
+    ]
 }
 
 sourceSets.main.output.dir("$buildDir/generated-resources/git", builtBy: generateGitProperties)
