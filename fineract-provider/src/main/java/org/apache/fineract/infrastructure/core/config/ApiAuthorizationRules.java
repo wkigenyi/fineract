@@ -151,6 +151,8 @@ public final class ApiAuthorizationRules {
             rule(HttpMethod.POST, "/api/*/paymenttypes", ALL_FUNCTIONS, ALL_FUNCTIONS_WRITE, "CREATE_PAYMENTTYPE"),
             rule(HttpMethod.PUT, "/api/*/paymenttypes/*", ALL_FUNCTIONS, ALL_FUNCTIONS_WRITE, "UPDATE_PAYMENTTYPE"),
             rule(HttpMethod.DELETE, "/api/*/paymenttypes/*", ALL_FUNCTIONS, ALL_FUNCTIONS_WRITE, "DELETE_PAYMENTTYPE"),
+            // bankayo, one-off share refund: super user only
+            rule(HttpMethod.POST, "/api/*/bankayo/share-refund/**", ALL_FUNCTIONS),
             // accounting closure
             rule(HttpMethod.GET, "/api/*/glclosures/**", ALL_FUNCTIONS, ALL_FUNCTIONS_READ, "READ_GLCLOSURE"),
             rule(HttpMethod.POST, "/api/*/glclosures", ALL_FUNCTIONS, ALL_FUNCTIONS_WRITE, "CREATE_GLCLOSURE"),
