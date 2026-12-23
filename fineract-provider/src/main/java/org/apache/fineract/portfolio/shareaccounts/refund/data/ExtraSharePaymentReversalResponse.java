@@ -36,8 +36,8 @@ public class ExtraSharePaymentReversalResponse implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    private boolean dryRun;
-    private int reversedTransfers;
+    private Boolean dryRun;
+    private Integer reversedTransfers;
     private BigDecimal totalAmount;
     private List<SavingsAccountResult> savingsAccounts;
 
