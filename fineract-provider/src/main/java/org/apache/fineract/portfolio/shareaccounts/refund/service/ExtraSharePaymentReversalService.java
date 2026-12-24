@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
@@ -53,8 +54,9 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
  *
  * The caller lists the transfers. Each must match the savings account, savings transaction, share account, amount and
  * date given for it, must not be reversed yet, and together they must not exceed, for a share account, date and amount,
- * the transfers that no approved purchase accounts for. Any problem refuses the whole request. Unless dryRun is false,
- * everything is done and then rolled back, so the response shows the balances it would leave.
+ * the transfers that no approved purchase accounts for. One that is linked to a share transaction must also have an
+ * earlier payment for it that stays. Any problem refuses the whole request. Unless dryRun is false, everything is done
+ * and then rolled back, so the response shows the balances it would leave.
  */
 @Slf4j
 @Service
@@ -123,6 +125,8 @@ public class ExtraSharePaymentReversalService {
         }
 
         final List<Checked> checked = new ArrayList<>();
+        final Set<Long> listed = items.stream().filter(Objects::nonNull).map(ExtraSharePaymentReversalItem::getTransferId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
         final Set<Long> seen = new HashSet<>();
         for (final ExtraSharePaymentReversalItem item : items) {
             final Long id = item == null ? null : item.getTransferId();
@@ -143,9 +147,9 @@ public class ExtraSharePaymentReversalService {
                 continue;
             }
 
+            // t.*, because to_share_transaction_id is left over from older versions and only some tenants have it
             final List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                    SELECT t.is_reversed, t.amount, t.transaction_date, t.from_savings_transaction_id, t.to_share_transaction_id,
-                           d.from_savings_account_id, d.to_share_account_id, st.is_reversed AS savings_txn_reversed,
+                    SELECT t.*, d.from_savings_account_id, d.to_share_account_id, st.is_reversed AS savings_txn_reversed,
                            st.transaction_type_enum AS savings_txn_type
                     FROM m_account_transfer_transaction t
                     JOIN m_account_transfer_details d ON d.id = t.account_transfer_details_id
@@ -169,8 +173,9 @@ public class ExtraSharePaymentReversalService {
             if (!sameId(row.get("to_share_account_id"), item.getShareAccountId())) {
                 problems.add("is not to share account " + item.getShareAccountId());
             }
-            if (row.get("to_share_transaction_id") != null) {
-                problems.add("is linked to a share transaction, so it paid for a purchase");
+            if (row.get("to_share_transaction_id") instanceof Number shareTransactionId
+                    && !hasEarlierPayment(id, shareTransactionId.longValue(), item.getAmount(), listed)) {
+                problems.add("is linked to share transaction " + shareTransactionId + ", which has no earlier payment that stays");
             }
             if (!(row.get("amount") instanceof BigDecimal amount) || amount.compareTo(item.getAmount()) != 0) {
                 problems.add("is not for " + item.getAmount());
@@ -220,6 +225,19 @@ public class ExtraSharePaymentReversalService {
         }
         checked.sort(Comparator.comparing(Checked::date).thenComparing(Checked::transferId));
         return checked;
+    }
+
+    /**
+     * Older versions linked every transfer to the purchase it was taken for, the repeated ones too. Such a transfer is
+     * extra only if an earlier one of the same amount paid for that purchase, still stands and is not listed itself.
+     */
+    private boolean hasEarlierPayment(final Long transferId, final Long shareTransactionId, final BigDecimal amount,
+            final Set<Long> listed) {
+        return jdbcTemplate.queryForList("""
+                SELECT t.id FROM m_account_transfer_transaction t
+                JOIN m_savings_account_transaction st ON st.id = t.from_savings_transaction_id
+                WHERE t.to_share_transaction_id = ? AND t.id < ? AND t.amount = ? AND t.is_reversed = 0 AND st.is_reversed = 0""",
+                Long.class, shareTransactionId, transferId, amount).stream().anyMatch(id -> !listed.contains(id));
     }
 
     private int count(final String sql, final Checked c) {
